@@ -1,0 +1,13 @@
+{
+  "name": "clearhearth-smog-assistant",
+  "version": "1.0.0",
+  "description": "GenAI-powered winter smog & urban air pollution assistant for families and communities, powered by Gemini 4 Hydrogen.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/impact-engine.test.mjs tests/server.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: clearhearth-smog-assistant
+    runtime: node
+    plan: free
+    buildCommand: npm test
+    startCommand: node server.mjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: GEMINI_API_KEY
+        sync: false

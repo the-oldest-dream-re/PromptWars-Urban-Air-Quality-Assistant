@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClearHearth — Winter Smog &amp; Clean-Air Community Assistant</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none">
+            <circle cx="14" cy="14" r="12" stroke="currentColor" stroke-width="2" opacity="0.25"/>
+            <path d="M7 16.5C9.5 13 12 13 14 15C16 17 18.5 17 21 13.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M9 11C11 8.8 13.5 8.8 15.5 10.5C17 11.8 18.5 11.8 20 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0.7"/>
+          </svg>
+        </div>
+        <div>
+          <h1>ClearHearth</h1>
+          <p class="tagline">GenAI Winter Smog &amp; Clean-Air Assistant</p>
+        </div>
+      </div>
+
+      <div class="location-bar">
+        <label class="sr-only" for="cityPresetSelect">Select smog city</label>
+        <select id="cityPresetSelect" class="select-input">
+          <option value="delhi">New Delhi (NCR)</option>
+          <option value="lahore">Lahore</option>
+          <option value="salt_lake">Salt Lake City</option>
+          <option value="milan">Milan (Po Valley)</option>
+          <option value="krakow">Kraków</option>
+          <option value="beijing">Beijing</option>
+          <option value="ulaanbaatar">Ulaanbaatar</option>
+          <option value="london">London</option>
+        </select>
+        <form id="citySearchForm" class="search-form">
+          <input id="citySearchInput" type="text" placeholder="Or search any city..." aria-label="Search city" />
+          <button type="submit" class="btn btn-secondary">Check Air</button>
+        </form>
+      </div>
+
+      <div class="ai-status-area">
+        <span id="aiModeBadge" class="mode-badge mode-offline">Local Scientific Engine</span>
+        <button id="openSettingsBtn" type="button" class="btn btn-outline">AI Settings</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TELEMETRY + 24H INVERSION CURVE -->
+    <section class="telemetry-grid" aria-label="Local Air Quality and Thermal Inversion">
+      <div class="card telemetry-card">
+        <div class="telemetry-header">
+          <div>
+            <span class="eyebrow" id="aqSourceLabel">Atmospheric Telemetry</span>
+            <h2 id="aqCityTitle">New Delhi (NCR)</h2>
+            <p id="aqClimateNote" class="muted-text"></p>
+          </div>
+          <div id="aqiPill" class="aqi-pill">
+            <span class="aqi-value" id="aqiValue">--</span>
+            <span class="aqi-label" id="aqiLabel">Loading</span>
+          </div>
+        </div>
+
+        <div class="metrics-row">
+          <div class="metric-chip">
+            <span class="metric-k">PM2.5</span>
+            <span class="metric-v" id="pm25Value">--</span>
+            <span class="metric-u">µg/m³</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-k">PM10</span>
+            <span class="metric-v" id="pm10Value">--</span>
+            <span class="metric-u">µg/m³</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-k">NO₂</span>
+            <span class="metric-v" id="no2Value">--</span>
+            <span class="metric-u">µg/m³</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-k">Wind / Temp</span>
+            <span class="metric-v" id="wxValue">--</span>
+            <span class="metric-u" id="inversionBadge">Inversion: --</span>
+          </div>
+        </div>
+
+        <div class="drivers-row">
+          <span class="drivers-label">Key winter smog drivers:</span>
+          <div id="driversChips" class="chip-list"></div>
+        </div>
+      </div>
+
+      <div class="card curve-card">
+        <div class="curve-header">
+          <div>
+            <span class="eyebrow">24-Hour Winter Boundary Layer</span>
+            <h3>Inversion Traps vs. Midday Clean Window</h3>
+          </div>
+          <div class="window-pill">
+            Best Airing &amp; Errands: <strong id="bestWindowLabel">13:00–16:00</strong>
+          </div>
+        </div>
+        <div id="diurnalChartContainer" class="chart-box" aria-label="24-hour PM2.5 inversion chart"></div>
+        <p class="chart-caption">
+          Morning (06:00–10:30) and evening (18:00–23:00) cold-air lids trap street exhaust and stove smoke. Midday sun lifts the boundary layer for brief airing and errands.
+        </p>
+      </div>
+    </section>
+
+    <!-- MAIN 2-COLUMN WORKSPACE -->
+    <section class="workspace">
+      <!-- LEFT: HOUSEHOLD & LIFESTYLE PROFILE -->
+      <aside class="card profile-panel" aria-label="Household and Lifestyle Profile">
+        <div class="panel-head">
+          <div>
+            <span class="eyebrow">Tailor to Your Home</span>
+            <h2>Family &amp; Lifestyle</h2>
+          </div>
+          <button id="refreshPlanBtn" type="button" class="btn btn-primary btn-sm">Update Plan</button>
+        </div>
+
+        <form id="profileForm" class="profile-form">
+          <div class="form-row two-col">
+            <label>
+              <span>Household size</span>
+              <input type="number" id="householdSize" min="1" max="12" value="4" />
+            </label>
+            <label>
+              <span>Dwelling type</span>
+              <select id="dwellingType">
+                <option value="apartment">Apartment / Flat</option>
+                <option value="house">Detached House</option>
+                <option value="multi_gen">Multi-Gen Home</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="toggle-group">
+            <label class="check-pill">
+              <input type="checkbox" id="hasChildren" checked />
+              <span>Young children at home</span>
+            </label>
+            <label class="check-pill">
+              <input type="checkbox" id="hasSeniorsOrAsthma" checked />
+              <span>Seniors / asthma / sensitivity</span>
+            </label>
+            <label class="check-pill">
+              <input type="checkbox" id="indoorCombustion" checked />
+              <span>Incense, candles, or coils used</span>
+            </label>
+          </div>
+
+          <label>
+            <span>Window &amp; door sealing</span>
+            <select id="windowSeal">
+              <option value="leaky">Drafty / older frames</option>
+              <option value="average" selected>Average winter seal</option>
+              <option value="tight">Well-sealed / double-glazed</option>
+            </select>
+          </label>
+
+          <div class="form-row two-col">
+            <label>
+              <span>Primary commute</span>
+              <select id="commuteMode">
+                <option value="petrol_car" selected>Petrol Car (Solo)</option>
+                <option value="diesel_car">Diesel Car (Solo)</option>
+                <option value="motorbike">Motorbike / Scooter</option>
+                <option value="transit">Metro / Bus / Carpool</option>
+                <option value="ev">Electric Vehicle</option>
+                <option value="walk_cycle">Walk / Cycle</option>
+              </select>
+            </label>
+            <label>
+              <span>Daily km (<strong id="kmReadout">18</strong> km)</span>
+              <input type="range" id="commuteKmPerDay" min="0" max="80" step="2" value="18" />
+            </label>
+          </div>
+
+          <label>
+            <span>Winter heating source</span>
+            <select id="heatingSource">
+              <option value="gas_boiler" selected>Natural Gas Boiler / Radiator</option>
+              <option value="wood_coal">Wood / Coal / Briquette Stove</option>
+              <option value="electric_space">Electric Space Heaters</option>
+              <option value="heat_pump">Electric Heat Pump</option>
+              <option value="district">District Heating</option>
+            </select>
+          </label>
+
+          <label>
+            <span>Cooking fuel &amp; ventilation</span>
+            <select id="cookingFuel">
+              <option value="gas_unvented" selected>Gas stove (no outdoor hood)</option>
+              <option value="gas_hood">Gas stove (vented exhaust hood)</option>
+              <option value="induction">Induction / Electric</option>
+              <option value="biomass">Wood / Charcoal / Kerosene</option>
+            </select>
+          </label>
+
+          <div class="form-row two-col">
+            <label>
+              <span>Indoor filtration</span>
+              <select id="filtration">
+                <option value="none" selected>None yet</option>
+                <option value="corsi_rosenthal">DIY Corsi-Rosenthal Box</option>
+                <option value="hepa">Portable HEPA Purifier</option>
+                <option value="merv13">Central MERV-13 HVAC</option>
+              </select>
+            </label>
+            <label>
+              <span>Budget comfort</span>
+              <select id="budgetTier">
+                <option value="zero_cost">Zero-cost habits</option>
+                <option value="low_cost" selected>Low-cost DIY (&lt;$50)</option>
+                <option value="upgrade_ready">Upgrade-ready</option>
+              </select>
+            </label>
+          </div>
+        </form>
+      </aside>
+
+      <!-- RIGHT: IMPACT SIMULATOR, GENAI BRIEFING, ACTION PILLARS & ADVISOR -->
+      <div class="main-column">
+        <!-- DIRECT IMPACT SIMULATOR -->
+        <section class="card impact-dashboard" aria-label="Direct Impact of Your Choices">
+          <div class="impact-head">
+            <div>
+              <span class="eyebrow">Live Choice Simulator · Toggle Actions Below</span>
+              <h2>Direct Impact on Your Lungs &amp; Neighborhood</h2>
+            </div>
+            <div class="selected-counter">
+              <span id="selectedCountBadge">0</span> choices active
+            </div>
+          </div>
+
+          <div class="impact-cards">
+            <div class="impact-stat personal">
+              <span class="stat-label">Estimated Indoor PM2.5</span>
+              <div class="stat-compare">
+                <span class="stat-before" id="indoorBefore">--</span>
+                <span class="arrow">→</span>
+                <span class="stat-after" id="indoorAfter">--</span>
+                <span class="stat-unit">µg/m³</span>
+              </div>
+              <p class="stat-sub" id="whoComparison">WHO 24h guideline: 15 µg/m³</p>
+            </div>
+
+            <div class="impact-stat personal">
+              <span class="stat-label">Daily Inhaled PM2.5 Dose</span>
+              <div class="stat-compare">
+                <span class="stat-before" id="doseBefore">--</span>
+                <span class="arrow">→</span>
+                <span class="stat-after" id="doseAfter">--</span>
+                <span class="stat-unit">µg/day</span>
+              </div>
+              <p class="stat-sub"><strong id="doseReductionPct">0%</strong> cleaner air breathed daily</p>
+            </div>
+
+            <div class="impact-stat community">
+              <span class="stat-label">Direct Pollution Kept Out</span>
+              <div class="stat-big">
+                <span id="pm25AvoidedWeek">0</span> <small>g PM2.5/wk</small>
+              </div>
+              <p class="stat-sub">+ <strong id="noxAvoidedWeek">0</strong> g smog-forming NOₓ avoided/wk</p>
+            </div>
+
+            <div class="impact-stat community">
+              <span class="stat-label">Climate &amp; 50-Home Block Effect</span>
+              <div class="stat-big">
+                <span id="co2SavedMonth">0</span> <small>kg CO₂e/mo</small>
+              </div>
+              <p class="stat-sub">50 homes = <strong id="blockPm25Kg">0</strong> kg soot prevented/mo</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- GENAI BRIEFING & TIME-BLOCKED SCHEDULE -->
+        <section class="card briefing-card" aria-label="GenAI Tailored Briefing">
+          <div class="briefing-head">
+            <div>
+              <span class="eyebrow" id="briefingSourceLabel">Tailored Briefing</span>
+              <h2>Today’s Smog Strategy</h2>
+            </div>
+            <span id="aiWarningTag" class="warning-pill hidden"></span>
+          </div>
+          <p id="executiveSummary" class="executive-summary">Calculating tailored guidance...</p>
+          <div id="scheduleStrip" class="schedule-strip"></div>
+          <div id="briefingCitations" class="citations-row hidden"></div>
+        </section>
+
+        <!-- TABS: ROUTINES, IAQ HACKS, SUSTAINABLE ALTERNATIVES, COMMUNITY PACT -->
+        <section class="card actions-section" aria-label="Actionable Recommendations">
+          <div class="tabs-bar" role="tablist">
+            <button class="tab-btn active" role="tab" data-tab="routine" aria-selected="true">Low-Emission Routines</button>
+            <button class="tab-btn" role="tab" data-tab="indoor" aria-selected="false">Indoor Air Quality Hacks</button>
+            <button class="tab-btn" role="tab" data-tab="alternative" aria-selected="false">Sustainable Alternatives</button>
+            <button class="tab-btn" role="tab" data-tab="community" aria-selected="false">Community Pact Builder</button>
+          </div>
+
+          <div id="actionsList" class="actions-list"></div>
+
+          <div id="communityPanel" class="community-panel hidden">
+            <div class="community-controls">
+              <div>
+                <h3>Generate a Shareable Neighborhood / School Action Pact</h3>
+                <p class="muted-text">Turn household choices into coordinated local relief during stagnant winter inversions.</p>
+              </div>
+              <div class="pact-actions">
+                <select id="pactTypeSelect" class="select-input">
+                  <option value="neighborhood">Neighborhood Block Pact</option>
+                  <option value="school">School Gate &amp; Walking Bus Pact</option>
+                  <option value="apartment">Apartment / HOA Protocol</option>
+                </select>
+                <button id="generatePactBtn" type="button" class="btn btn-primary">Generate Pact</button>
+              </div>
+            </div>
+            <div id="pactOutput" class="pact-output"></div>
+          </div>
+        </section>
+
+        <!-- GENAI CONVERSATIONAL ADVISOR -->
+        <section class="card advisor-card" aria-label="GenAI Clean-Air Advisor Chat">
+          <div class="advisor-head">
+            <div>
+              <span class="eyebrow">Ask ClearHearth Anything</span>
+              <h2>Interactive Clean-Air Advisor</h2>
+            </div>
+            <button id="resetChatBtn" type="button" class="btn btn-outline btn-sm">New Thread</button>
+          </div>
+
+          <div class="quick-prompts">
+            <button type="button" class="prompt-chip" data-prompt="Should we open windows right now or wait? Explain why.">Can we open windows now?</button>
+            <button type="button" class="prompt-chip" data-prompt="How do we build a $45 Corsi-Rosenthal box and how much indoor PM2.5 will it cut for our family?">DIY Corsi-Rosenthal guide</button>
+            <button type="button" class="prompt-chip" data-prompt="What is the safest school commute and outdoor play plan for children at today's AQI?">Safe school &amp; kids routine</button>
+            <button type="button" class="prompt-chip" data-prompt="How much indoor NO2 and soot comes from winter gas/wood cooking, and what swaps help most?">Cut kitchen &amp; heating smog</button>
+          </div>
+
+          <div id="chatLog" class="chat-log" aria-live="polite"></div>
+
+          <form id="chatForm" class="chat-form">
+            <input id="chatInput" type="text" placeholder="Ask about your commute, mask fit, ventilation timing, heating swaps, or neighborhood actions..." required />
+            <button id="chatSubmitBtn" type="submit" class="btn btn-primary">Ask Advisor</button>
+          </form>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <!-- AI SETTINGS MODAL -->
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="settingsTitle">Gemini 4 Hydrogen Settings</h2>
+        <button id="closeSettingsBtn" type="button" class="icon-btn" aria-label="Close">&times;</button>
+      </div>
+      <p class="muted-text">
+        ClearHearth works immediately with its built-in <strong>Local Scientific Engine</strong>. To unlock live <strong>Gemini 4 Hydrogen</strong> reasoning and Google Search grounding, configure <code>GEMINI_API_KEY</code> on the server or paste a key below (stored only in your browser session).
+      </p>
+      <label class="modal-field">
+        <span>Optional Browser Session Gemini API Key</span>
+        <input id="apiKeyInput" type="password" placeholder="AIza..." autocomplete="off" />
+      </label>
+      <label class="check-pill">
+        <input type="checkbox" id="enableSearchToggle" checked />
+        <span>Enable Google Search grounding for live local transit/policy context</span>
+      </label>
+      <div class="modal-footer">
+        <button id="clearKeyBtn" type="button" class="btn btn-outline">Clear Key</button>
+        <button id="saveSettingsBtn" type="button" class="btn btn-primary">Save &amp; Refresh Plan</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

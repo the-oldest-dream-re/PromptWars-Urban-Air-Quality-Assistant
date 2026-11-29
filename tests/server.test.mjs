@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+
+import { handleRequest } from '../server.mjs';
+
+function invokeRoute(method, url, bodyObj = null) {
+  const rawBody = bodyObj !== null ? JSON.stringify(bodyObj) : '';
+  const req = Readable.from(rawBody ? [Buffer.from(rawBody)] : []);
+  req.method = method;
+  req.url = url;
+  req.headers = { host: 'localhost:3080' };
+
+  return new Promise((resolve) => {
+    const chunks = [];
+    const res = {
+      statusCode: 200,
+      headers: {},
+      writeHead(code, headers) {
+        this.statusCode = code;
+        this.headers = headers || {};
+      },
+      end(data) {
+        if (data) chunks.push(Buffer.isBuffer(data) ? data : Buffer.from(String(data)));
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve({
+          status: this.statusCode,
+          headers: this.headers,
+          text,
+          json: () => JSON.parse(text)
+        });
+      }
+    };
+    handleRequest(req, res);
+  });
+}
+
+test('HTTP route handler serves UI and API endpoints cleanly', async () => {
+  // Health
+  const healthRes = await invokeRoute('GET', '/api/health');
+  assert.equal(healthRes.status, 200);
+  const health = healthRes.json();
+  assert.equal(health.ok, true);
+  assert.equal(health.model, 'gemini-4-hydrogen');
+
+  // Static HTML
+  const indexRes = await invokeRoute('GET', '/');
+  assert.equal(indexRes.status, 200);
+  assert.match(indexRes.text, /ClearHearth/);
+
+  // Path traversal protection
+  const travRes = await invokeRoute('GET', '/../package.json');
+  assert.ok(travRes.status === 403 || travRes.status === 404);
+
+  // Air quality preset (live=false for deterministic offline test)
+  const aqRes = await invokeRoute('GET', '/api/air-quality?cityId=salt_lake&live=false');
+  assert.equal(aqRes.status, 200);
+  const aqData = aqRes.json();
+  assert.equal(aqData.airQuality.id, 'salt_lake');
+  assert.equal(aqData.diurnal.hourly.length, 24);
+
+  // Plan generation
+  const planRes = await invokeRoute('POST', '/api/plan', {
+    profile: { cityId: 'salt_lake', commuteMode: 'petrol_car', heatingSource: 'wood_coal' },
+    airQuality: aqData.airQuality
+  });
+  assert.equal(planRes.status, 200);
+  const plan = planRes.json();
+  assert.equal(plan.mode, 'local_scientific_engine');
+  assert.ok(plan.actions.length >= 5);
+  assert.ok(plan.summary.doseReductionPct > 0);
+  assert.ok(plan.aiInsights.executiveSummary.length > 20);
+
+  // Community pact
+  const pactRes = await invokeRoute('POST', '/api/community-pact', {
+    profile: { cityId: 'salt_lake', cityName: 'Salt Lake City' },
+    airQuality: aqData.airQuality,
+    pactType: 'school'
+  });
+  assert.equal(pactRes.status, 200);
+  const pactData = pactRes.json();
+  assert.match(pactData.pact.title, /School/i);
+
+  // Chat validation & reply
+  const badChat = await invokeRoute('POST', '/api/chat', { message: '   ' });
+  assert.equal(badChat.status, 400);
+
+  const chatRes = await invokeRoute('POST', '/api/chat', {
+    message: 'Should my kids walk to school today?',
+    profile: { cityId: 'salt_lake', cityName: 'Salt Lake City' },
+    airQuality: aqData.airQuality
+  });
+  assert.equal(chatRes.status, 200);
+  const chatData = chatRes.json();
+  assert.ok(chatData.answer.length > 30);
+});

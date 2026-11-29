@@ -1,0 +1,311 @@
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { CITY_PRESETS } from './src/presets.mjs';
+import {
+  normalizeProfile,
+  generateActionCatalog,
+  summarizeSelectedImpact,
+  generateOfflineCommunityPact,
+  generateOfflineChatReply,
+  buildDiurnalSchedule,
+  computeBaselineMetrics
+} from './src/impact-engine.mjs';
+import { getAirQualityForLocation } from './src/air-quality-service.mjs';
+import {
+  generateGeminiTailoredPlan,
+  generateGeminiCommunityPact,
+  chatWithGeminiAdvisor
+} from './src/gemini-client.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const MAX_BODY_BYTES = 256 * 1024;
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png'
+};
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store'
+  });
+  res.end(body);
+}
+
+async function readJsonBody(req) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > MAX_BODY_BYTES) {
+      throw new Error('Request payload too large');
+    }
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  return raw ? JSON.parse(raw) : {};
+}
+
+function resolveApiKey(req) {
+  const headerKey = req.headers['x-user-gemini-key'];
+  if (typeof headerKey === 'string' && headerKey.trim().length > 10) {
+    return headerKey.trim();
+  }
+  return process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+}
+
+async function serveStatic(res, reqPath) {
+  const cleanPath = reqPath === '/' ? '/index.html' : reqPath;
+  const resolved = path.resolve(PUBLIC_DIR, `.${cleanPath}`);
+  if (!resolved.startsWith(PUBLIC_DIR)) {
+    sendJson(res, 403, { error: 'Forbidden' });
+    return;
+  }
+
+  try {
+    const stat = await fs.stat(resolved);
+    if (!stat.isFile()) {
+      sendJson(res, 404, { error: 'Not found' });
+      return;
+    }
+    const ext = path.extname(resolved).toLowerCase();
+    const content = await fs.readFile(resolved);
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-cache'
+    });
+    res.end(content);
+  } catch {
+    sendJson(res, 404, { error: 'Not found' });
+  }
+}
+
+export async function handleRequest(req, res) {
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  const pathname = url.pathname;
+
+  try {
+    if (req.method === 'GET' && pathname === '/api/health') {
+      const serverHasKey = Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+      sendJson(res, 200, {
+        ok: true,
+        app: 'ClearHearth',
+        model: 'gemini-4-hydrogen',
+        serverGeminiConfigured: serverHasKey
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/presets') {
+      sendJson(res, 200, { presets: Object.values(CITY_PRESETS) });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/air-quality') {
+      const cityId = url.searchParams.get('cityId') || undefined;
+      const query = url.searchParams.get('query') || undefined;
+      const lat = url.searchParams.get('lat') || undefined;
+      const lon = url.searchParams.get('lon') || undefined;
+      const preferLive = url.searchParams.get('live') !== 'false';
+
+      const aq = await getAirQualityForLocation({ cityId, query, lat, lon, preferLive });
+      const diurnal = buildDiurnalSchedule(aq);
+      sendJson(res, 200, { airQuality: aq, diurnal });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/plan') {
+      const body = await readJsonBody(req);
+      const profile = normalizeProfile(body.profile);
+      const airQuality = body.airQuality || (await getAirQualityForLocation({ cityId: profile.cityId, query: profile.cityName }));
+      const catalog = generateActionCatalog(profile, airQuality);
+      const defaultSelected = catalog.actions.filter((a) => a.recommended).map((a) => a.id);
+      const selectedIds = Array.isArray(body.selectedIds) ? body.selectedIds : defaultSelected;
+      const summary = summarizeSelectedImpact(catalog.baseline, catalog.actions, selectedIds);
+
+      let aiInsights = null;
+      let mode = 'local_scientific_engine';
+      let aiWarning = null;
+
+      const apiKey = resolveApiKey(req);
+      const useGemini = Boolean(apiKey) && body.useGemini !== false;
+      if (useGemini) {
+        try {
+          aiInsights = await generateGeminiTailoredPlan({
+            apiKey,
+            profile,
+            airQuality,
+            baseline: catalog.baseline,
+            diurnal: catalog.diurnal,
+            enableSearch: Boolean(body.enableSearch)
+          });
+          mode = 'gemini_4_hydrogen';
+        } catch (err) {
+          aiWarning = `Live Gemini unavailable (${err.message}); showing Local Scientific Engine analysis.`;
+        }
+      }
+
+      if (!aiInsights) {
+        const cat = catalog.aqiCategory;
+        aiInsights = {
+          executiveSummary:
+            `In ${profile.cityName}, outdoor air is currently ${cat.label} (AQI ${airQuality.aqi}, PM2.5 ${airQuality.pm25} µg/m³) with ${airQuality.inversionStrength.toLowerCase()} winter inversion trapping. ` +
+            `Based on your ${profile.householdSize}-person household and ${profile.heatingSource.replace('_', ' ')} / ${profile.commuteMode.replace('_', ' ')} routine, ` +
+            `the fastest dual win is shifting errands to ${catalog.diurnal.bestWindow.label} and cutting indoor PM2.5 from ~${catalog.baseline.indoorPm25} µg/m³ down to ~${summary.projectedIndoorPm25} µg/m³.`,
+          personalizedTips: catalog.actions.slice(0, 3).map((a) => ({
+            pillar: a.category,
+            title: a.title,
+            whyItMattersHere: a.cause,
+            directImpactExplanation: a.directImpact
+          })),
+          dailyScheduleHighlights: [
+            {
+              timeBlock: '06:30–10:30 · Morning Inversion Trap',
+              action: 'Keep windows sealed, run indoor filtration, and avoid cold-start short car errands.',
+              impactReason: `Morning surface PM2.5 peaks around ~${catalog.diurnal.peakMorningPm25} µg/m³ under cold stagnant air.`
+            },
+            {
+              timeBlock: `${catalog.diurnal.bestWindow.label} · Solar Mixing Window`,
+              action: 'Do a 10–15 min cross-breeze flush, grocery run, or brisk outdoor walk.',
+              impactReason: `Midday warmth lifts the inversion lid, dropping PM2.5 to ~${catalog.diurnal.bestWindow.avgPm25} µg/m³.`
+            },
+            {
+              timeBlock: '18:00–23:00 · Evening Re-Inversion & Sleep Prep',
+              action: 'Close exterior drafts, cook with lids + exhaust/induction, and run bedroom HEPA/CR box.',
+              impactReason: `Evening smoke & traffic re-accumulate toward ~${catalog.diurnal.peakEveningPm25} µg/m³ overnight.`
+            }
+          ],
+          citations: []
+        };
+      }
+
+      sendJson(res, 200, {
+        mode,
+        aiWarning,
+        profile,
+        airQuality,
+        ...catalog,
+        selectedIds,
+        summary,
+        aiInsights
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/community-pact') {
+      const body = await readJsonBody(req);
+      const profile = normalizeProfile(body.profile);
+      const airQuality = body.airQuality || (await getAirQualityForLocation({ cityId: profile.cityId, query: profile.cityName }));
+      const diurnal = buildDiurnalSchedule(airQuality);
+      const pactType = body.pactType || 'neighborhood';
+
+      const apiKey = resolveApiKey(req);
+      if (apiKey && body.useGemini !== false) {
+        try {
+          const pact = await generateGeminiCommunityPact({
+            apiKey,
+            profile,
+            airQuality,
+            diurnal,
+            pactType
+          });
+          sendJson(res, 200, { mode: 'gemini_4_hydrogen', pact });
+          return;
+        } catch {
+          // Fall through cleanly to offline generator
+        }
+      }
+
+      const offline = generateOfflineCommunityPact(profile, airQuality, pactType);
+      sendJson(res, 200, {
+        mode: 'local_scientific_engine',
+        pact: {
+          ...offline,
+          outreachMessage:
+            `Hi neighbors! With winter smog pushing ${profile.cityName} to AQI ${airQuality.aqi}, let's team up on our "${offline.title}". ` +
+            `Even small shifts—like airing out during ${diurnal.bestWindow.label}, pausing outdoor leaf/wood fires on Red Air Days, and sharing school carpools—cut soot inside all our homes. Who wants to join?`
+        }
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/chat') {
+      const body = await readJsonBody(req);
+      const message = typeof body.message === 'string' ? body.message.trim() : '';
+      if (!message) {
+        sendJson(res, 400, { error: 'Message is required' });
+        return;
+      }
+
+      const profile = normalizeProfile(body.profile);
+      const airQuality = body.airQuality || (await getAirQualityForLocation({ cityId: profile.cityId, query: profile.cityName }));
+      const diurnal = buildDiurnalSchedule(airQuality);
+      const baseline = computeBaselineMetrics(profile, airQuality);
+
+      const apiKey = resolveApiKey(req);
+      if (apiKey && body.useGemini !== false) {
+        try {
+          const reply = await chatWithGeminiAdvisor({
+            apiKey,
+            message,
+            profile,
+            airQuality,
+            baseline,
+            diurnal,
+            previousInteractionId: body.previousInteractionId || null,
+            enableSearch: body.enableSearch !== false
+          });
+          sendJson(res, 200, { mode: 'gemini_4_hydrogen', ...reply });
+          return;
+        } catch (err) {
+          const fallback = generateOfflineChatReply(message, profile, airQuality);
+          sendJson(res, 200, {
+            mode: 'local_scientific_engine',
+            aiWarning: `Gemini API error (${err.message}); answered using Local Scientific Engine.`,
+            ...fallback
+          });
+          return;
+        }
+      }
+
+      const reply = generateOfflineChatReply(message, profile, airQuality);
+      sendJson(res, 200, { mode: 'local_scientific_engine', ...reply });
+      return;
+    }
+
+    if (req.method === 'GET') {
+      await serveStatic(res, pathname);
+      return;
+    }
+
+    sendJson(res, 405, { error: 'Method not allowed' });
+  } catch (err) {
+    sendJson(res, 500, { error: err?.message || 'Internal server error' });
+  }
+}
+
+export function createAppServer() {
+  return http.createServer(handleRequest);
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const port = Number(process.env.PORT || 3080);
+  // Cloud platforms like Render inject PORT and require binding on 0.0.0.0
+  const host = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
+  const server = createAppServer();
+  server.listen(port, host, () => {
+    console.log(`ClearHearth server listening at http://${host}:${port}`);
+  });
+}
