@@ -11,6 +11,7 @@ function wrapLon(lon) {
   let d = ((lon + 180) % 360 + 360) % 360 - 180;
   return d === -180 ? 180 : d;
 }
+export { wrapLon };
 
 function shortestLonDelta(fromLon, toLon) {
   return wrapLon(toLon - fromLon);
@@ -117,7 +118,8 @@ export class EarthGlobe {
     this.centerLon = 55;
     this.centerLat = 24;
     this.zoom = 1.0;
-    this.autoRotate = true;
+    this.reducedMotion = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    this.autoRotate = !this.reducedMotion;
     this.markers = [];
     this.activeTarget = null;
     this.anim = null;
@@ -176,6 +178,17 @@ export class EarthGlobe {
     this.paused = false;
     this.dirty = true;
     this.activeTarget = { ...location, lat: targetLat, lon: targetLon };
+
+    if (this.reducedMotion || durationMs <= 0) {
+      this.centerLon = targetLon;
+      this.centerLat = targetLat;
+      this.zoom = zoomTarget;
+      this.anim = null;
+      this.onAnimationState({ phase: 'focused', target: this.activeTarget });
+      onArrive?.();
+      this._scheduleNext();
+      return;
+    }
 
     const startLon = this.centerLon;
     const startLat = this.centerLat;
@@ -293,6 +306,26 @@ export class EarthGlobe {
       },
       { passive: false }
     );
+
+    this.canvas.addEventListener('keydown', (e) => {
+      const step = 10 / Math.max(1, this.zoom);
+      const handlers = {
+        ArrowLeft: () => { this.centerLon = wrapLon(this.centerLon - step); },
+        ArrowRight: () => { this.centerLon = wrapLon(this.centerLon + step); },
+        ArrowUp: () => { this.centerLat = clamp(this.centerLat + step * 0.7, -78, 78); },
+        ArrowDown: () => { this.centerLat = clamp(this.centerLat - step * 0.7, -78, 78); },
+        '+': () => { this.zoom = clamp(this.zoom * 1.18, 0.85, 3.2); },
+        '=': () => { this.zoom = clamp(this.zoom * 1.18, 0.85, 3.2); },
+        '-': () => { this.zoom = clamp(this.zoom / 1.18, 0.85, 3.2); }
+      };
+      if (!handlers[e.key]) return;
+      e.preventDefault();
+      this.autoRotate = false;
+      this.anim = null;
+      handlers[e.key]();
+      this.dirty = true;
+      this._scheduleNext();
+    });
   }
 
   _unproject(px, py) {

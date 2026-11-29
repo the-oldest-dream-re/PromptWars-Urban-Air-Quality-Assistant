@@ -25,7 +25,7 @@ function aqiColor(aqi) {
   return '#fb7185';
 }
 
-function latLonToTile(lat, lon, zoom) {
+export function latLonToTile(lat, lon, zoom) {
   const n = Math.pow(2, zoom);
   const clampedLat = clamp(lat, -85.0511, 85.0511);
   const phi = clampedLat * DEG;
@@ -34,7 +34,7 @@ function latLonToTile(lat, lon, zoom) {
   return { x, y };
 }
 
-function tileToLatLon(tx, ty, zoom) {
+export function tileToLatLon(tx, ty, zoom) {
   const n = Math.pow(2, zoom);
   const lon = (tx / n) * 360 - 180;
   const nPi = Math.PI - (2 * Math.PI * ty) / n;
@@ -121,12 +121,13 @@ export class CityMap {
     this.lat = clamp(Number(location.lat), -85, 85);
     this.lon = Number(location.lon);
     this.targetInfo = { ...location, lat: this.lat, lon: this.lon };
-    this.zoom = startZoom;
+    const reduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    this.zoom = reduced || durationMs <= 0 ? endZoom : startZoom;
     this.active = true;
     this._resize();
     this.dirty = true;
 
-    this.anim = {
+    this.anim = reduced || durationMs <= 0 ? null : {
       startTs: performance.now(),
       durationMs,
       startZoom,
@@ -203,6 +204,32 @@ export class CityMap {
       },
       { passive: false }
     );
+
+    this.canvas.addEventListener('keydown', (e) => {
+      if (!this.active) return;
+      const panPx = 48;
+      const panBy = (dx, dy) => {
+        const center = latLonToTile(this.lat, this.lon, this.zoom);
+        const next = tileToLatLon(center.x + dx / TILE_SIZE, center.y + dy / TILE_SIZE, this.zoom);
+        this.lat = clamp(next.lat, -85, 85);
+        this.lon = ((next.lon + 180) % 360 + 360) % 360 - 180;
+      };
+      const actions = {
+        ArrowLeft: () => panBy(-panPx, 0),
+        ArrowRight: () => panBy(panPx, 0),
+        ArrowUp: () => panBy(0, -panPx),
+        ArrowDown: () => panBy(0, panPx),
+        '+': () => { this.zoom = clamp(this.zoom + 0.65, 5, 16); },
+        '=': () => { this.zoom = clamp(this.zoom + 0.65, 5, 16); },
+        '-': () => { this.zoom = clamp(this.zoom - 0.65, 5, 16); }
+      };
+      if (!actions[e.key]) return;
+      e.preventDefault();
+      this.anim = null;
+      actions[e.key]();
+      this.dirty = true;
+      this._scheduleNext();
+    });
   }
 
   _resize() {

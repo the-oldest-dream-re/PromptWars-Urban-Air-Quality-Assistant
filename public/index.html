@@ -7,10 +7,11 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body class="orbital-mode dark-theme">
+  <a href="#detailsDashboard" class="skip-link">Skip to dashboard</a>
   <!-- FULL-VIEWPORT STARRY SPACE + GLOBE STAGE -->
   <section id="spaceHero" class="space-hero" aria-label="Interactive Earth Smog Explorer">
-    <canvas id="earthGlobeCanvas" aria-label="Interactive 3D Earth Globe showing winter smog locations"></canvas>
-    <canvas id="cityMapCanvas" class="city-map-canvas" aria-label="Interactive City Street Map"></canvas>
+    <canvas id="earthGlobeCanvas" tabindex="0" aria-label="Interactive 3D Earth Globe showing winter smog locations; use arrow keys to rotate and plus or minus to zoom"></canvas>
+    <canvas id="cityMapCanvas" class="city-map-canvas" tabindex="0" aria-label="Interactive City Street Map; use arrow keys to pan and plus or minus to zoom"></canvas>
 
     <!-- TOP FLOATING BAR: SEARCH BAR ON TOP OF GLOBE + AI ASSISTANT BESIDE IT -->
     <header class="floating-command-bar">
@@ -54,7 +55,7 @@
           <h3 id="assistantTitleHeading">Smog &amp; Clean-Air Advisor</h3>
         </div>
         <div class="assistant-head-actions">
-          <button id="toggleAgentKeyBtn" type="button" class="icon-btn-light btn-key-toggle" title="Optional: Connect Gemini / Groq / OpenRouter / OpenAI API Key" aria-expanded="false">🔑</button>
+          <button id="toggleAgentKeyBtn" type="button" class="icon-btn-light btn-key-toggle" title="Optional: Connect Gemini / Groq / OpenRouter / OpenAI API Key" aria-label="Configure optional LLM API key" aria-expanded="false">🔑</button>
           <button id="resetChatBtn" type="button" class="btn btn-outline-light btn-xs">New Thread</button>
           <button id="closeAssistantBtn" type="button" class="icon-btn-light" aria-label="Close AI Assistant">&times;</button>
         </div>
@@ -76,7 +77,8 @@
       <div id="chatLog" class="chat-log dark-chat-log" aria-live="polite"></div>
 
       <form id="chatForm" class="chat-form dark-chat-form">
-        <input id="chatInput" type="text" placeholder="Ask about smog routines, chulha smoke, filters, or impact..." required />
+        <label class="sr-only" for="chatInput">Ask the Clean-Air AI Assistant</label>
+        <input id="chatInput" type="text" placeholder="Ask about smog routines, chulha smoke, filters, or impact..." aria-label="Ask the Clean-Air AI Assistant" required />
         <button id="chatSubmitBtn" type="submit" class="btn btn-primary btn-sm">Ask</button>
       </form>
     </aside>
@@ -372,15 +374,15 @@
         <!-- TABS: ROUTINES, IAQ HACKS, SUSTAINABLE ALTERNATIVES, COMMUNITY PACT -->
         <section class="card actions-section" aria-label="Actionable Recommendations">
           <div class="tabs-bar" role="tablist">
-            <button id="tabRoutine" class="tab-btn active" role="tab" data-tab="routine" aria-selected="true">Low-Emission Routines</button>
-            <button id="tabIndoor" class="tab-btn" role="tab" data-tab="indoor" aria-selected="false">Indoor Air Quality Hacks</button>
-            <button id="tabAlternative" class="tab-btn" role="tab" data-tab="alternative" aria-selected="false">Sustainable Alternatives</button>
-            <button id="tabCommunity" class="tab-btn" role="tab" data-tab="community" aria-selected="false">Community Pact Builder</button>
+            <button id="tabRoutine" class="tab-btn active" role="tab" data-tab="routine" aria-controls="actionsList" aria-selected="true">Low-Emission Routines</button>
+            <button id="tabIndoor" class="tab-btn" role="tab" data-tab="indoor" aria-controls="actionsList" aria-selected="false">Indoor Air Quality Hacks</button>
+            <button id="tabAlternative" class="tab-btn" role="tab" data-tab="alternative" aria-controls="actionsList" aria-selected="false">Sustainable Alternatives</button>
+            <button id="tabCommunity" class="tab-btn" role="tab" data-tab="community" aria-controls="communityPanel" aria-selected="false">Community Pact Builder</button>
           </div>
 
-          <div id="actionsList" class="actions-list"></div>
+          <div id="actionsList" class="actions-list" role="tabpanel" aria-labelledby="tabRoutine"></div>
 
-          <div id="communityPanel" class="community-panel hidden">
+          <div id="communityPanel" class="community-panel hidden" role="tabpanel" aria-labelledby="tabCommunity">
             <div class="community-controls">
               <div>
                 <h3 id="pactHeading">Generate a Shareable Neighborhood / School Action Pact</h3>

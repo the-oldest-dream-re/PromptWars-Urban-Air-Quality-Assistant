@@ -30,22 +30,22 @@
 ## Project Structure
 
 - `server.mjs` — Zero-dependency HTTP/SSE server, `.env` loader, static file handler, API routes, and 13-minute Render keep-alive scheduler.
-- `src/ai-agent.mjs` — Real-time tool-calling AI Agent (`get_live_air_quality`, `compare_cities_air_quality`, `simulate_household_impact`, `search_knowledge_base`) with Gemini, OpenAI-compatible, Ollama, SSE streaming, and tool-routing fallback.
+- `src/ai-agent.mjs` & `src/agent-tools.mjs` — Real-time tool-calling AI Agent (`get_live_air_quality`, `compare_cities_air_quality`, `simulate_household_impact`, `search_knowledge_base`) with Gemini, OpenAI-compatible, Ollama, SSE streaming, and tool-routing fallback.
 - `src/gemini-client.mjs` — Gemini 4 Hydrogen Interactions API structured JSON & grounded chat client.
 - `src/air-quality-service.mjs` — Live Open-Meteo geocoding, AQI, and weather lookup with preset fallback (`src/presets.mjs`).
-- `src/impact-engine.mjs` — EPA AQI breakpoints, 24h diurnal mixing window, indoor PM2.5 physics, action catalog, and impact calculator.
+- `src/impact-engine.mjs` & `public/impact-math.js` — Shared EPA AQI breakpoints, 24h diurnal mixing window, indoor PM2.5 physics, action catalog, and impact calculator.
 - `src/offline-localization.mjs` — Server-side localization for telemetry, action plans, pacts, and chat responses across Indian languages.
 - `public/globe.js` & `public/world-countries.js` — 3D orthographic Earth globe with 3D-precomputed country polygons and back-face culling.
 - `public/city-map.js` — Slippy tile street map using OpenStreetMap tiles with cached offscreen dark-mode filtering.
 - `public/browser-ai.js` & `public/llm-worker.js` — On-device neural AI coordinator (Gemini Nano + WebGPU/WASM Qwen 2.5 Web Worker).
-- `public/i18n.js`, `public/app.js`, `public/styles.css`, `public/index.html` — Responsive dark/light frontend UI.
+- `public/i18n.js`, `public/chat-view.js`, `public/dashboard-view.js`, `public/app.js`, `public/styles.css`, `public/index.html` — Modular, keyboard-accessible dark/light frontend UI.
 
 ---
 
 ## Running Tests
 
 ```powershell
-node --test tests/impact-engine.test.mjs tests/server.test.mjs
+node --test tests/impact-engine.test.mjs tests/server.test.mjs tests/agent-and-frontend.test.mjs
 # Or:
-agy-node.cmd --test tests/impact-engine.test.mjs tests/server.test.mjs
+agy-node.cmd --test tests/impact-engine.test.mjs tests/server.test.mjs tests/agent-and-frontend.test.mjs
 ```
