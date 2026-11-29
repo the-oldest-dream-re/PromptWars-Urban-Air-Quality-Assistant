@@ -131,6 +131,11 @@ export async function handleRequest(req, res) {
   const pathname = url.pathname;
 
   try {
+    if (req.method === 'GET' && pathname === '/api/ping') {
+      sendJson(res, 200, { ok: true, service: 'ClearHearth', ts: Date.now() });
+      return;
+    }
+
     if (req.method === 'GET' && pathname === '/api/health') {
       const serverHasKey = Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
       const activeProvider = await resolveAgentProvider({
@@ -341,6 +346,36 @@ export function createAppServer() {
   return http.createServer(handleRequest);
 }
 
+export const KEEP_ALIVE_INTERVAL_MS = Number(process.env.KEEP_ALIVE_INTERVAL_MS || 13 * 60 * 1000);
+
+export function startRenderKeepAlive({ targetUrl, intervalMs = KEEP_ALIVE_INTERVAL_MS } = {}) {
+  const cleanBase = String(
+    targetUrl || process.env.KEEP_ALIVE_URL || process.env.RENDER_EXTERNAL_URL || ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  if (!cleanBase) return null;
+
+  const pingUrl = cleanBase.endsWith('/api/ping') || cleanBase.endsWith('/api/health')
+    ? cleanBase
+    : `${cleanBase}/api/ping`;
+
+  const pingOnce = async () => {
+    try {
+      await fetch(pingUrl, {
+        headers: { 'User-Agent': 'ClearHearth-KeepAlive/1.0' },
+        signal: AbortSignal.timeout(8000)
+      });
+    } catch {
+      // Transient network hiccup; next 13-minute tick will retry cleanly
+    }
+  };
+
+  const timer = setInterval(pingOnce, intervalMs);
+  timer.unref?.();
+  return { pingUrl, intervalMs, timer, stop: () => clearInterval(timer) };
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const port = Number(process.env.PORT || 3080);
@@ -349,5 +384,12 @@ if (isMain) {
   const server = createAppServer();
   server.listen(port, host, () => {
     console.log(`ClearHearth server listening at http://${host}:${port}`);
+    const fallbackUrl = `http://127.0.0.1:${port}`;
+    const keepAlive = startRenderKeepAlive({
+      targetUrl: process.env.KEEP_ALIVE_URL || process.env.RENDER_EXTERNAL_URL || fallbackUrl
+    });
+    if (keepAlive) {
+      console.log(`Keep-alive ping scheduled every ${Math.round(keepAlive.intervalMs / 60000)}m -> ${keepAlive.pingUrl}`);
+    }
   });
 }

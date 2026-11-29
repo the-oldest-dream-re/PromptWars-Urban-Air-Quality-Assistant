@@ -560,9 +560,16 @@ function renderActionsList() {
   }
 }
 
+let mapPauseTimer = null;
+
 function setMapActive(active, aq = null) {
   state.mapActive = Boolean(active);
   els.spaceHero.classList.toggle('map-active', state.mapActive);
+  if (mapPauseTimer) {
+    clearTimeout(mapPauseTimer);
+    mapPauseTimer = null;
+  }
+
   if (state.cityMap) {
     if (state.mapActive && aq) {
       state.cityMap.showCity(aq, { startZoom: 9.6, endZoom: 12.4, durationMs: 950 });
@@ -570,6 +577,18 @@ function setMapActive(active, aq = null) {
       state.cityMap.setActive(state.mapActive);
     }
   }
+
+  if (state.globe) {
+    if (state.mapActive) {
+      // Pause 3D globe loop right after the 0.35s crossfade completes
+      mapPauseTimer = setTimeout(() => {
+        if (state.mapActive) state.globe?.setPaused(true);
+      }, 380);
+    } else {
+      state.globe.setPaused(false);
+    }
+  }
+
   if (els.viewSwitchBtn) {
     els.viewSwitchBtn.classList.toggle('hidden', document.body.classList.contains('orbital-mode'));
     els.viewSwitchBtn.textContent = state.mapActive ? '🌍 3D Globe' : '🗺️ City Map';
@@ -1302,6 +1321,28 @@ async function init() {
     state.agentConfigured || state.userLlmKey ? 'ai_agent_llm' : 'ai_agent_tools',
     state.userLlmKey ? 'Custom API Key' : state.agentProviderName
   );
+
+  // Pause hero globe/map rendering completely when scrolled down to dashboard
+  if (typeof IntersectionObserver !== 'undefined' && els.spaceHero) {
+    const heroObserver = new IntersectionObserver(
+      (entries) => {
+        const visible = entries[0]?.isIntersecting !== false;
+        if (state.globe) {
+          state.globe.setPaused(!visible || state.mapActive);
+        }
+        if (state.cityMap) {
+          state.cityMap.setViewportPaused(!visible);
+        }
+      },
+      { threshold: 0.05 }
+    );
+    heroObserver.observe(els.spaceHero);
+  }
+
+  // Keep-alive ping every 13 minutes so Render free tier stays warm while open
+  setInterval(() => {
+    fetch('/api/ping', { cache: 'no-store' }).catch(() => {});
+  }, 13 * 60 * 1000);
 
   // Preload baseline air data quietly without revealing details until user searches
   await loadLocationAndPlan({ animateGlobe: false });

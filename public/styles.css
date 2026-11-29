@@ -1105,11 +1105,10 @@ body.location-mode .space-hero {
   display: flex;
   align-items: center;
   gap: 9px;
-  background: rgba(7, 19, 27, 0.72);
+  background: rgba(7, 19, 27, 0.88);
   border: 1px solid rgba(148, 163, 184, 0.25);
   padding: 6px 14px 6px 8px;
   border-radius: 999px;
-  backdrop-filter: blur(10px);
 }
 
 .brand-mark-dark {
@@ -1149,11 +1148,10 @@ body.location-mode .space-hero {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: rgba(9, 24, 34, 0.84);
+  background: rgba(9, 24, 34, 0.92);
   border: 1px solid rgba(125, 211, 252, 0.32);
   border-radius: 999px;
   padding: 5px 6px 5px 14px;
-  backdrop-filter: blur(12px);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
 }
 
@@ -1200,7 +1198,7 @@ body.location-mode .space-hero {
 }
 
 .lang-select-dark {
-  background: rgba(9, 24, 34, 0.86);
+  background: rgba(9, 24, 34, 0.92);
   border: 1px solid rgba(125, 211, 252, 0.34);
   color: #f8fafc;
   border-radius: 999px;
@@ -1209,7 +1207,6 @@ body.location-mode .space-hero {
   font-weight: 600;
   max-width: 175px;
   cursor: pointer;
-  backdrop-filter: blur(10px);
 }
 
 .lang-select-dark option {
@@ -1285,13 +1282,12 @@ body.location-mode .space-hero {
   height: 38px;
   border-radius: 50%;
   border: 1px solid rgba(148, 163, 184, 0.32);
-  background: rgba(9, 24, 34, 0.82);
+  background: rgba(9, 24, 34, 0.92);
   color: #e2e8f0;
   font-size: 1rem;
   cursor: pointer;
   display: grid;
   place-items: center;
-  backdrop-filter: blur(8px);
 }
 
 .icon-pill-btn:hover {
@@ -1307,12 +1303,11 @@ body.location-mode .space-hero {
   z-index: 20;
   width: min(410px, calc(100vw - 40px));
   max-height: calc(100% - 132px);
-  background: rgba(7, 20, 29, 0.9);
+  background: rgba(7, 20, 29, 0.95);
   border: 1px solid rgba(94, 234, 212, 0.35);
   border-radius: 16px;
   padding: 16px;
   color: #f8fafc;
-  backdrop-filter: blur(16px);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
@@ -1507,12 +1502,11 @@ body.location-mode .space-hero {
   bottom: 58px;
   z-index: 14;
   width: min(370px, calc(100vw - 40px));
-  background: rgba(7, 20, 29, 0.88);
+  background: rgba(7, 20, 29, 0.94);
   border: 1px solid rgba(94, 234, 212, 0.36);
   border-radius: 14px;
   padding: 15px;
   color: #f8fafc;
-  backdrop-filter: blur(14px);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
   cursor: default;
   transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
@@ -1622,14 +1616,13 @@ body.location-mode .space-hero {
 }
 
 .globe-phase-pill {
-  background: rgba(7, 19, 27, 0.74);
+  background: rgba(7, 19, 27, 0.9);
   border: 1px solid rgba(125, 211, 252, 0.28);
   color: #cffafe;
   padding: 5px 12px;
   border-radius: 999px;
   font-size: 0.76rem;
   font-weight: 600;
-  backdrop-filter: blur(8px);
 }
 
 .globe-controls {

@@ -35,22 +35,30 @@ function pointInRing(lon, lat, ring) {
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const xi = ring[i][0], yi = ring[i][1];
     const xj = ring[j][0], yj = ring[j][1];
-    if (Math.abs(xi - xj) > 180) continue; // skip antimeridian wrap edge
+    if (Math.abs(xi - xj) > 180) continue;
     const intersect = (yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-9) + xi;
     if (intersect) inside = !inside;
   }
   return inside;
 }
 
+function toUnitSphere(lon, lat) {
+  const lam = lon * DEG;
+  const phi = lat * DEG;
+  const cosPhi = Math.cos(phi);
+  return [cosPhi * Math.cos(lam), Math.sin(phi), cosPhi * Math.sin(lam)];
+}
+
 /**
- * Densify polygon segments so great-circle curvature wraps cleanly around the sphere.
+ * Densify polygon segments and precompute 3D unit-sphere coordinates [ux, uy, uz]
+ * so per-frame projection requires zero Math.sin/Math.cos calls per vertex.
  */
-function densifyRing(ring, maxStepDeg = 4) {
-  const out = [];
+function densifyRing3D(ring, maxStepDeg = 5) {
+  const pts2d = [];
   for (let i = 0; i < ring.length; i++) {
     const [lon1, lat1] = ring[i];
     const [lon2, lat2] = ring[(i + 1) % ring.length];
-    out.push([lon1, lat1]);
+    pts2d.push([lon1, lat1]);
     let dLon = lon2 - lon1;
     if (Math.abs(dLon) > 180) {
       dLon = dLon > 0 ? dLon - 360 : dLon + 360;
@@ -61,22 +69,47 @@ function densifyRing(ring, maxStepDeg = 4) {
       const steps = Math.ceil(dist / maxStepDeg);
       for (let s = 1; s < steps; s++) {
         const f = s / steps;
-        out.push([wrapLon(lon1 + dLon * f), lat1 + dLat * f]);
+        pts2d.push([wrapLon(lon1 + dLon * f), lat1 + dLat * f]);
       }
     }
   }
-  return out;
+  // Store flat Float32Array [ux, uy, uz, ...] for ultra-fast cache-friendly iteration
+  const flat = new Float32Array(pts2d.length * 3);
+  for (let i = 0; i < pts2d.length; i++) {
+    const [ux, uy, uz] = toUnitSphere(pts2d[i][0], pts2d[i][1]);
+    flat[i * 3] = ux;
+    flat[i * 3 + 1] = uy;
+    flat[i * 3 + 2] = uz;
+  }
+  return flat;
 }
 
-const DENSE_COUNTRIES = WORLD_COUNTRIES.map((c) => ({
-  ...c,
-  denseRings: c.rings.map((r) => densifyRing(r, 4))
-}));
+const PRECOMPUTED_COUNTRIES = WORLD_COUNTRIES.map((c) => {
+  const denseRings3D = c.rings.map((r) => densifyRing3D(r, 5));
+  const [cx3, cy3, cz3] = toUnitSphere(c.centroid[0], c.centroid[1]);
+  // Angular bounding dot-product slack from country vertices so back-face culling never drops visible edges
+  let minDot = 1;
+  for (const flat of denseRings3D) {
+    for (let i = 0; i < flat.length; i += 3) {
+      const d = flat[i] * cx3 + flat[i + 1] * cy3 + flat[i + 2] * cz3;
+      if (d < minDot) minDot = d;
+    }
+  }
+  const sinBound = Math.sqrt(Math.max(0, 1 - minDot * minDot));
+  return {
+    name: c.name,
+    nameLower: c.name.toLowerCase(),
+    area: c.area,
+    centroid3D: [cx3, cy3, cz3],
+    cullZThreshold: -(sinBound + 0.08),
+    denseRings3D
+  };
+});
 
 export class EarthGlobe {
   constructor(canvas, { onMarkerSelect, onCountrySelect, onAnimationState } = {}) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: false });
     this.onMarkerSelect = onMarkerSelect || (() => {});
     this.onCountrySelect = onCountrySelect || (() => {});
     this.onAnimationState = onAnimationState || (() => {});
@@ -86,35 +119,52 @@ export class EarthGlobe {
     this.zoom = 1.0;
     this.autoRotate = true;
     this.markers = [];
-    this.activeTarget = null; // { name, lat, lon, aqi, pm25, ... }
+    this.activeTarget = null;
     this.anim = null;
     this.dragging = false;
     this.dragMoved = false;
     this.lastPointer = null;
     this.screenMarkers = [];
 
-    // Deterministic subtle starfield
+    this.paused = false;
+    this.dirty = true;
+    this._rafId = null;
+    this._lastRenderTs = 0;
+    this._bgCanvas = null;
+
     this.stars = Array.from({ length: 85 }, (_, i) => ({
       x: ((i * 197 + 31) % 1000) / 1000,
       y: ((i * 353 + 73) % 1000) / 1000,
-      r: (i % 3 === 0 ? 1.5 : 0.9),
+      r: i % 3 === 0 ? 1.45 : 0.9,
       a: 0.25 + ((i * 17) % 60) / 100
     }));
 
     this._lastFrameTs = performance.now();
     this._bindEvents();
     this._resize();
-    this._tick(performance.now());
+    this._scheduleNext();
   }
 
   setMarkers(markers) {
     this.markers = Array.isArray(markers) ? markers : [];
+    this.dirty = true;
   }
 
-  /**
-   * Spin Earth smoothly toward target [lat, lon] and zoom in onto the searched location.
-   */
-  focusLocation(location, { zoomTarget = 2.45, durationMs = 1750, spinTurns = 0.28, onArrive } = {}) {
+  setPaused(paused) {
+    const next = Boolean(paused);
+    if (this.paused === next) return;
+    this.paused = next;
+    if (!next) {
+      this._lastFrameTs = performance.now();
+      this.dirty = true;
+      this._scheduleNext();
+    } else if (this._rafId !== null) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+  }
+
+  focusLocation(location, { zoomTarget = 2.45, durationMs = 1500, spinTurns = 0.24, onArrive } = {}) {
     if (!location || !Number.isFinite(Number(location.lat)) || !Number.isFinite(Number(location.lon))) {
       return;
     }
@@ -123,13 +173,14 @@ export class EarthGlobe {
     const targetLon = wrapLon(Number(location.lon));
 
     this.autoRotate = false;
+    this.paused = false;
+    this.dirty = true;
     this.activeTarget = { ...location, lat: targetLat, lon: targetLon };
 
     const startLon = this.centerLon;
     const startLat = this.centerLat;
     const startZoom = this.zoom;
 
-    // Add a subtle extra forward spin if already nearby so the user always sees a clear Earth spin + zoom
     const directDelta = shortestLonDelta(startLon, targetLon);
     const extraSpin = Math.abs(directDelta) < 25 && startZoom < 1.3 ? 360 * spinTurns : 0;
 
@@ -147,12 +198,15 @@ export class EarthGlobe {
     };
 
     this.onAnimationState({ phase: 'spinning', target: this.activeTarget });
+    this._scheduleNext();
   }
 
   resetOrbit() {
+    this.paused = false;
+    this.dirty = true;
     this.anim = {
       startTs: performance.now(),
-      durationMs: 950,
+      durationMs: 850,
       startLon: this.centerLon,
       deltaLon: shortestLonDelta(this.centerLon, this.activeTarget?.lon ?? 55),
       startLat: this.centerLat,
@@ -165,12 +219,15 @@ export class EarthGlobe {
       },
       arrivedCalled: false
     };
+    this._scheduleNext();
   }
 
   setZoom(nextZoom) {
     this.autoRotate = false;
     this.anim = null;
     this.zoom = clamp(nextZoom, 0.85, 3.2);
+    this.dirty = true;
+    this._scheduleNext();
   }
 
   _bindEvents() {
@@ -179,6 +236,14 @@ export class EarthGlobe {
       this._ro = new ResizeObserver(() => this._resize());
       this._ro.observe(this.canvas.parentElement);
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !this.paused) {
+        this._lastFrameTs = performance.now();
+        this.dirty = true;
+        this._scheduleNext();
+      }
+    });
 
     this.canvas.addEventListener('pointerdown', (e) => {
       this.dragging = true;
@@ -199,6 +264,7 @@ export class EarthGlobe {
       this.centerLon = wrapLon(this.centerLon - dx * sensitivity);
       this.centerLat = clamp(this.centerLat + dy * sensitivity, -78, 78);
       this.lastPointer = { x: e.clientX, y: e.clientY };
+      this.dirty = true;
     });
 
     const endDrag = (e) => {
@@ -223,6 +289,7 @@ export class EarthGlobe {
         this.anim = null;
         const factor = e.deltaY < 0 ? 1.12 : 0.89;
         this.zoom = clamp(this.zoom * factor, 0.85, 3.2);
+        this.dirty = true;
       },
       { passive: false }
     );
@@ -279,16 +346,46 @@ export class EarthGlobe {
     }
   }
 
+  _buildBgCache() {
+    const w = this.width;
+    const h = this.height;
+    const dpr = this.dpr;
+    if (!w || !h) return;
+
+    const bg = document.createElement('canvas');
+    bg.width = Math.floor(w * dpr);
+    bg.height = Math.floor(h * dpr);
+    const bctx = bg.getContext('2d', { alpha: false });
+    bctx.scale(dpr, dpr);
+
+    const bgGrad = bctx.createRadialGradient(w * 0.5, h * 0.45, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
+    bgGrad.addColorStop(0, '#102733');
+    bgGrad.addColorStop(0.65, '#09151e');
+    bgGrad.addColorStop(1, '#050c12');
+    bctx.fillStyle = bgGrad;
+    bctx.fillRect(0, 0, w, h);
+
+    for (const s of this.stars) {
+      bctx.fillStyle = `rgba(220, 240, 255, ${s.a})`;
+      bctx.beginPath();
+      bctx.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2);
+      bctx.fill();
+    }
+    this._bgCanvas = bg;
+  }
+
   _resize() {
     const rect = this.canvas.parentElement?.getBoundingClientRect();
     const width = Math.max(300, Math.floor(rect?.width || 640));
     const height = Math.max(300, Math.floor(rect?.height || 420));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = width * dpr;
-    this.canvas.height = height * dpr;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.canvas.width = Math.floor(width * dpr);
+    this.canvas.height = Math.floor(height * dpr);
     this.width = width;
     this.height = height;
     this.dpr = dpr;
+    this._buildBgCache();
+    this.dirty = true;
   }
 
   _project(lon, lat) {
@@ -310,21 +407,33 @@ export class EarthGlobe {
     return { x, y, z };
   }
 
+  _scheduleNext() {
+    if (this._rafId !== null || this.paused) return;
+    this._rafId = requestAnimationFrame((t) => {
+      this._rafId = null;
+      this._tick(t);
+    });
+  }
+
   _tick(now) {
-    const dt = Math.min(0.05, (now - this._lastFrameTs) / 1000);
+    if (this.paused || document.hidden) return;
+
+    const dt = Math.min(0.06, (now - this._lastFrameTs) / 1000);
     this._lastFrameTs = now;
+
+    const isInteractive = Boolean(this.anim || this.dragging);
 
     if (this.anim) {
       const elapsed = now - this.anim.startTs;
       const rawT = clamp(elapsed / this.anim.durationMs, 0, 1);
 
-      // Spin happens mostly in 0..0.72, zoom accelerates in 0.28..1.0
       const spinT = easeInOutCubic(clamp(rawT / 0.78, 0, 1));
       const zoomT = easeInOutCubic(clamp((rawT - 0.18) / 0.82, 0, 1));
 
       this.centerLon = wrapLon(this.anim.startLon + this.anim.deltaLon * spinT);
       this.centerLat = this.anim.startLat + (this.anim.targetLat - this.anim.startLat) * spinT;
       this.zoom = this.anim.startZoom + (this.anim.zoomTarget - this.anim.startZoom) * zoomT;
+      this.dirty = true;
 
       if (rawT >= 1 && !this.anim.arrivedCalled) {
         this.anim.arrivedCalled = true;
@@ -334,11 +443,23 @@ export class EarthGlobe {
         if (cb) cb();
       }
     } else if (this.autoRotate) {
-      this.centerLon = wrapLon(this.centerLon + dt * 7.5);
+      // Smooth gentle rotation capped around ~30fps when idle to keep GPU/CPU usage low
+      if (now - this._lastRenderTs >= 32 || this.dirty) {
+        this.centerLon = wrapLon(this.centerLon + dt * 7.5);
+        this.dirty = true;
+      }
+    } else if (this.activeTarget && now - this._lastRenderTs >= 85) {
+      // Pulse target halo calmly at ~12fps when static
+      this.dirty = true;
     }
 
-    this._render(now);
-    requestAnimationFrame((t) => this._tick(t));
+    if (this.dirty || isInteractive) {
+      this._render(now);
+      this._lastRenderTs = now;
+      this.dirty = false;
+    }
+
+    this._scheduleNext();
   }
 
   _render(now) {
@@ -348,23 +469,11 @@ export class EarthGlobe {
     if (!w || !h) return;
 
     ctx.save();
-    ctx.scale(this.dpr, this.dpr);
-
-    // Space background
-    const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.45, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
-    bgGrad.addColorStop(0, '#102733');
-    bgGrad.addColorStop(0.65, '#09151e');
-    bgGrad.addColorStop(1, '#050c12');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Stars
-    for (const s of this.stars) {
-      ctx.fillStyle = `rgba(220, 240, 255, ${s.a})`;
-      ctx.beginPath();
-      ctx.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2);
-      ctx.fill();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (this._bgCanvas) {
+      ctx.drawImage(this._bgCanvas, 0, 0);
     }
+    ctx.scale(this.dpr, this.dpr);
 
     const cx = w * 0.5;
     const cy = h * 0.54;
@@ -373,8 +482,8 @@ export class EarthGlobe {
 
     // Outer atmospheric halo
     const halo = ctx.createRadialGradient(cx, cy, R * 0.88, cx, cy, R * 1.18);
-    halo.addColorStop(0, 'rgba(45, 212, 191, 0.22)');
-    halo.addColorStop(0.5, 'rgba(56, 189, 248, 0.10)');
+    halo.addColorStop(0, 'rgba(45, 212, 191, 0.20)');
+    halo.addColorStop(0.5, 'rgba(56, 189, 248, 0.09)');
     halo.addColorStop(1, 'rgba(15, 23, 42, 0)');
     ctx.fillStyle = halo;
     ctx.beginPath();
@@ -387,7 +496,7 @@ export class EarthGlobe {
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
     ctx.clip();
 
-    // Ocean gradient (lit from upper-left)
+    // Ocean gradient
     const ocean = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.35, R * 0.1, cx, cy, R * 1.1);
     ocean.addColorStop(0, '#1c5a78');
     ocean.addColorStop(0.55, '#113a52');
@@ -395,13 +504,13 @@ export class EarthGlobe {
     ctx.fillStyle = ocean;
     ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
 
-    // Subtle lat/lon graticule
-    ctx.strokeStyle = 'rgba(148, 210, 225, 0.11)';
+    // Subtle lat/lon graticule (single batched stroke call)
+    ctx.strokeStyle = 'rgba(148, 210, 225, 0.10)';
     ctx.lineWidth = 0.8;
+    ctx.beginPath();
     for (let lon = -150; lon <= 180; lon += 30) {
-      ctx.beginPath();
       let started = false;
-      for (let lat = -85; lat <= 85; lat += 5) {
+      for (let lat = -80; lat <= 80; lat += 10) {
         const p = this._project(lon, lat);
         if (p.z > 0) {
           const sx = cx + p.x * R;
@@ -416,12 +525,10 @@ export class EarthGlobe {
           started = false;
         }
       }
-      ctx.stroke();
     }
     for (let lat = -60; lat <= 60; lat += 30) {
-      ctx.beginPath();
       let started = false;
-      for (let lon = -180; lon <= 180; lon += 5) {
+      for (let lon = -180; lon <= 180; lon += 10) {
         const p = this._project(lon, lat);
         if (p.z > 0) {
           const sx = cx + p.x * R;
@@ -436,58 +543,113 @@ export class EarthGlobe {
           started = false;
         }
       }
-      ctx.stroke();
     }
+    ctx.stroke();
 
-    // All 177 countries with borders clipped smoothly to visible hemisphere
+    // Precompute frame rotation scalars once (zero per-vertex trig!)
+    const lam0 = this.centerLon * DEG;
+    const phi0 = this.centerLat * DEG;
+    const cosLam0 = Math.cos(lam0);
+    const sinLam0 = Math.sin(lam0);
+    const cosPhi0 = Math.cos(phi0);
+    const sinPhi0 = Math.sin(phi0);
+
     const activeCountryLower = (this.activeTarget?.country || '').toLowerCase();
-    ctx.lineWidth = Math.max(0.6, 0.75 * Math.sqrt(this.zoom));
+    const visibleCountries = [];
+    const highlightedCountries = [];
 
-    for (const country of DENSE_COUNTRIES) {
+    // Single batched path for all non-highlighted front-hemisphere countries
+    ctx.fillStyle = '#286255';
+    ctx.strokeStyle = 'rgba(126, 214, 192, 0.62)';
+    ctx.lineWidth = Math.max(0.6, 0.72 * Math.sqrt(this.zoom));
+    ctx.beginPath();
+
+    const traceCountryRings = (country, pathCtx) => {
+      for (const flat of country.denseRings3D) {
+        const len = flat.length;
+        if (len < 9) continue;
+        let firstX = 0;
+        let firstY = 0;
+        for (let i = 0; i < len; i += 3) {
+          const ux = flat[i];
+          const uy = flat[i + 1];
+          const uz = flat[i + 2];
+
+          // Rotate around Y by -lam0:
+          // x = uz * cosLam0 - ux * sinLam0  (= cosPhi * sin(lam - lam0))
+          // zr = ux * cosLam0 + uz * sinLam0 (= cosPhi * cos(lam - lam0))
+          const px = uz * cosLam0 - ux * sinLam0;
+          const zr = ux * cosLam0 + uz * sinLam0;
+          const py = cosPhi0 * uy - sinPhi0 * zr;
+          const pz = sinPhi0 * uy + cosPhi0 * zr;
+
+          let sx, sy;
+          if (pz >= 0) {
+            sx = cx + px * R;
+            sy = cy - py * R;
+          } else {
+            const inv = R / (Math.hypot(px, py) || 1);
+            sx = cx + px * inv;
+            sy = cy - py * inv;
+          }
+          if (i === 0) {
+            firstX = sx;
+            firstY = sy;
+            pathCtx.moveTo(sx, sy);
+          } else {
+            pathCtx.lineTo(sx, sy);
+          }
+        }
+        pathCtx.lineTo(firstX, firstY);
+        pathCtx.closePath();
+      }
+    };
+
+    for (let cIdx = 0; cIdx < PRECOMPUTED_COUNTRIES.length; cIdx++) {
+      const country = PRECOMPUTED_COUNTRIES[cIdx];
+      const [cx3, cy3, cz3] = country.centroid3D;
+      const zr = cx3 * cosLam0 + cz3 * sinLam0;
+      const czPrime = sinPhi0 * cy3 + cosPhi0 * zr;
+      if (czPrime < country.cullZThreshold) continue;
+
+      visibleCountries.push({ country, cx3, cy3, zr, czPrime });
+
       const isHighlighted =
         activeCountryLower &&
-        (country.name.toLowerCase() === activeCountryLower ||
-          activeCountryLower.includes(country.name.toLowerCase()));
+        (country.nameLower === activeCountryLower || activeCountryLower.includes(country.nameLower));
 
-      ctx.fillStyle = isHighlighted ? '#347d6d' : '#286255';
-      ctx.strokeStyle = isHighlighted ? '#99f6e4' : 'rgba(126, 214, 192, 0.65)';
-
-      for (const ring of country.denseRings) {
-        let anyVisible = false;
-        const pts = ring.map(([lon, lat]) => {
-          const p = this._project(lon, lat);
-          if (p.z > 0) anyVisible = true;
-          if (p.z >= 0) {
-            return [cx + p.x * R, cy - p.y * R];
-          }
-          const len = Math.hypot(p.x, p.y) || 1;
-          return [cx + (p.x / len) * R, cy - (p.y / len) * R];
-        });
-
-        if (!anyVisible || pts.length < 3) continue;
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], pts[0][1]);
-        for (let i = 1; i < pts.length; i++) {
-          ctx.lineTo(pts[i][0], pts[i][1]);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+      if (isHighlighted) {
+        highlightedCountries.push(country);
+      } else {
+        traceCountryRings(country, ctx);
       }
     }
 
-    // Subtle country labels (larger countries in orbit, regional countries when zoomed in)
+    ctx.fill();
+    ctx.stroke();
+
+    if (highlightedCountries.length > 0) {
+      ctx.fillStyle = '#347d6d';
+      ctx.strokeStyle = '#99f6e4';
+      ctx.beginPath();
+      for (const hc of highlightedCountries) {
+        traceCountryRings(hc, ctx);
+      }
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Subtle country labels
     const minAreaForLabel = this.zoom >= 1.9 ? 6 : this.zoom >= 1.35 ? 35 : 180;
     ctx.font = `600 ${this.zoom >= 1.8 ? 10.5 : 9.5}px Inter, system-ui, sans-serif`;
     ctx.textAlign = 'center';
-    for (const country of DENSE_COUNTRIES) {
-      if (country.area < minAreaForLabel || country.name === 'Antarctica') continue;
-      const p = this._project(country.centroid[0], country.centroid[1]);
-      if (p.z < 0.35) continue;
-      const sx = cx + p.x * R;
-      const sy = cy - p.y * R;
-      ctx.fillStyle = 'rgba(226, 245, 240, 0.72)';
-      ctx.fillText(country.name, sx, sy);
+    ctx.fillStyle = 'rgba(226, 245, 240, 0.72)';
+    for (let i = 0; i < visibleCountries.length; i++) {
+      const { country, cx3, cy3, zr, czPrime } = visibleCountries[i];
+      if (country.area < minAreaForLabel || country.name === 'Antarctica' || czPrime < 0.35) continue;
+      const px = cz3Proj(cx3, country.centroid3D[2], cosLam0, sinLam0);
+      const py = cosPhi0 * cy3 - sinPhi0 * zr;
+      ctx.fillText(country.name, cx + px * R, cy - py * R);
     }
     ctx.textAlign = 'left';
 
@@ -515,7 +677,7 @@ export class EarthGlobe {
 
       this.screenMarkers.push({ sx, sy, data: m });
 
-      if (isSelected) continue; // draw active target last on top
+      if (isSelected) continue;
 
       ctx.fillStyle = color;
       ctx.beginPath();
@@ -532,7 +694,6 @@ export class EarthGlobe {
       }
     }
 
-    // Active target marker + smog inversion halo
     if (this.activeTarget) {
       const p = this._project(this.activeTarget.lon, this.activeTarget.lat);
       if (p.z > 0.02) {
@@ -540,7 +701,6 @@ export class EarthGlobe {
         const sy = cy - p.y * R;
         const color = aqiColor(this.activeTarget.aqi);
 
-        // Animated smog/radar ring
         const ringR = 11 + pulse * 16;
         ctx.strokeStyle = color;
         ctx.globalAlpha = 0.72 * (1 - pulse * 0.65);
@@ -550,7 +710,6 @@ export class EarthGlobe {
         ctx.stroke();
         ctx.globalAlpha = 1;
 
-        // Soft local smog haze tint
         const haze = ctx.createRadialGradient(sx, sy, 2, sx, sy, 28);
         haze.addColorStop(0, `${color}66`);
         haze.addColorStop(1, 'rgba(0,0,0,0)');
@@ -559,7 +718,6 @@ export class EarthGlobe {
         ctx.arc(sx, sy, 28, 0, Math.PI * 2);
         ctx.fill();
 
-        // Pin core
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
         ctx.arc(sx, sy, 6.2, 0, Math.PI * 2);
@@ -569,7 +727,6 @@ export class EarthGlobe {
         ctx.arc(sx, sy, 3.8, 0, Math.PI * 2);
         ctx.fill();
 
-        // Label badge on globe
         const label = `${this.activeTarget.name} · AQI ${this.activeTarget.aqi ?? '--'}`;
         ctx.font = '700 12px Inter, system-ui, sans-serif';
         const tw = ctx.measureText(label).width;
@@ -591,7 +748,6 @@ export class EarthGlobe {
 
     ctx.restore(); // end Earth clip
 
-    // Crisp rim highlight
     ctx.strokeStyle = 'rgba(125, 211, 252, 0.35)';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -600,4 +756,8 @@ export class EarthGlobe {
 
     ctx.restore();
   }
+}
+
+function cz3Proj(cx3, cz3, cosLam0, sinLam0) {
+  return cz3 * cosLam0 - cx3 * sinLam0;
 }

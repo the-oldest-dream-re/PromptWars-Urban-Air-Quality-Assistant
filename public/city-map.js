@@ -1,7 +1,7 @@
 /**
  * Self-contained Slippy Tile City Map renderer using OpenStreetMap open-source tiles
  * with smooth zoom fly-in transition, drag-to-pan, wheel zoom, dark/light themes,
- * AQI smog radius overlay, and clean offline vector-grid fallback.
+ * per-tile offscreen filter caching, demand-driven render loop, and offline grid fallback.
  */
 
 const DEG = Math.PI / 180;
@@ -42,12 +42,27 @@ function tileToLatLon(tx, ty, zoom) {
   return { lat, lon };
 }
 
+function buildDarkTileCanvas(img) {
+  try {
+    const off = document.createElement('canvas');
+    off.width = TILE_SIZE;
+    off.height = TILE_SIZE;
+    const octx = off.getContext('2d');
+    octx.filter = 'invert(90%) hue-rotate(180deg) brightness(94%) contrast(88%)';
+    octx.drawImage(img, 0, 0, TILE_SIZE, TILE_SIZE);
+    return off;
+  } catch {
+    return null;
+  }
+}
+
 export class CityMap {
   constructor(canvas, { theme = 'dark' } = {}) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: false });
     this.theme = theme;
     this.active = false;
+    this.viewportPaused = false;
     this.lat = 28.6139;
     this.lon = 77.209;
     this.targetInfo = null;
@@ -60,19 +75,39 @@ export class CityMap {
     this.height = 540;
     this.dpr = 1;
 
+    this.dirty = false;
+    this._rafId = null;
+    this._lastRenderTs = 0;
+
     this._bindEvents();
     this._resize();
-    this._loop(performance.now());
   }
 
   setTheme(theme) {
     this.theme = theme === 'light' ? 'light' : 'dark';
+    this.dirty = true;
+    this._scheduleNext();
+  }
+
+  setViewportPaused(paused) {
+    this.viewportPaused = Boolean(paused);
+    if (this.viewportPaused) {
+      this._stopLoop();
+    } else if (this.active) {
+      this.dirty = true;
+      this._scheduleNext();
+    }
   }
 
   setActive(active) {
     this.active = Boolean(active);
     if (this.active) {
       this._resize();
+      this.dirty = true;
+      this._scheduleNext();
+    } else {
+      this.anim = null;
+      this._stopLoop();
     }
   }
 
@@ -89,6 +124,7 @@ export class CityMap {
     this.zoom = startZoom;
     this.active = true;
     this._resize();
+    this.dirty = true;
 
     this.anim = {
       startTs: performance.now(),
@@ -96,19 +132,35 @@ export class CityMap {
       startZoom,
       endZoom
     };
+    this._scheduleNext();
   }
 
   zoomBy(delta) {
     this.anim = null;
     this.zoom = clamp(this.zoom + delta, 5, 16);
+    this.dirty = true;
+    this._scheduleNext();
   }
 
   _bindEvents() {
-    window.addEventListener('resize', () => this._resize());
+    window.addEventListener('resize', () => {
+      if (this.active) this._resize();
+    });
     if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
-      this._ro = new ResizeObserver(() => this._resize());
+      this._ro = new ResizeObserver(() => {
+        if (this.active) this._resize();
+      });
       this._ro.observe(this.canvas.parentElement);
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && this.active && !this.viewportPaused) {
+        this.dirty = true;
+        this._scheduleNext();
+      } else if (document.hidden) {
+        this._stopLoop();
+      }
+    });
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
@@ -116,6 +168,7 @@ export class CityMap {
       this.anim = null;
       this.lastPointer = { x: e.clientX, y: e.clientY };
       this.canvas.setPointerCapture?.(e.pointerId);
+      this._scheduleNext();
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
@@ -128,6 +181,7 @@ export class CityMap {
       const next = tileToLatLon(center.x - dx / TILE_SIZE, center.y - dy / TILE_SIZE, this.zoom);
       this.lat = clamp(next.lat, -85, 85);
       this.lon = ((next.lon + 180) % 360 + 360) % 360 - 180;
+      this.dirty = true;
     });
 
     const end = () => {
@@ -144,6 +198,8 @@ export class CityMap {
         e.preventDefault();
         this.anim = null;
         this.zoom = clamp(this.zoom + (e.deltaY < 0 ? 0.55 : -0.55), 5, 16);
+        this.dirty = true;
+        this._scheduleNext();
       },
       { passive: false }
     );
@@ -153,12 +209,13 @@ export class CityMap {
     const rect = this.canvas.parentElement?.getBoundingClientRect();
     const width = Math.max(300, Math.floor(rect?.width || 800));
     const height = Math.max(300, Math.floor(rect?.height || 540));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = width * dpr;
-    this.canvas.height = height * dpr;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.canvas.width = Math.floor(width * dpr);
+    this.canvas.height = Math.floor(height * dpr);
     this.width = width;
     this.height = height;
     this.dpr = dpr;
+    this.dirty = true;
   }
 
   _getTile(z, x, y) {
@@ -172,9 +229,13 @@ export class CityMap {
     }
 
     const url = `https://tile.openstreetmap.org/${z}/${wrappedX}/${y}.png`;
-    const entry = { status: 'loading', img: new Image() };
+    const entry = { status: 'loading', img: new Image(), darkCanvas: null };
     entry.img.onload = () => {
       entry.status = 'loaded';
+      this.dirty = true;
+      if (this.active && !this.viewportPaused) {
+        this._scheduleNext();
+      }
     };
     entry.img.onerror = () => {
       entry.status = 'error';
@@ -189,16 +250,43 @@ export class CityMap {
     return entry;
   }
 
-  _loop(now) {
-    if (this.active) {
-      if (this.anim) {
-        const t = clamp((now - this.anim.startTs) / this.anim.durationMs, 0, 1);
-        this.zoom = this.anim.startZoom + (this.anim.endZoom - this.anim.startZoom) * easeOutCubic(t);
-        if (t >= 1) this.anim = null;
-      }
-      this._render(now);
+  _stopLoop() {
+    if (this._rafId !== null) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
     }
-    requestAnimationFrame((t) => this._loop(t));
+  }
+
+  _scheduleNext() {
+    if (this._rafId !== null || !this.active || this.viewportPaused || document.hidden) return;
+    this._rafId = requestAnimationFrame((t) => {
+      this._rafId = null;
+      this._tick(t);
+    });
+  }
+
+  _tick(now) {
+    if (!this.active || this.viewportPaused || document.hidden) return;
+
+    const isInteractive = Boolean(this.anim || this.dragging);
+
+    if (this.anim) {
+      const t = clamp((now - this.anim.startTs) / this.anim.durationMs, 0, 1);
+      this.zoom = this.anim.startZoom + (this.anim.endZoom - this.anim.startZoom) * easeOutCubic(t);
+      this.dirty = true;
+      if (t >= 1) this.anim = null;
+    } else if (this.targetInfo && now - this._lastRenderTs >= 90) {
+      // Gentle target beacon pulse (~11fps) when map is idle so GPU stays cool
+      this.dirty = true;
+    }
+
+    if (this.dirty || isInteractive) {
+      this._render(now);
+      this._lastRenderTs = now;
+      this.dirty = false;
+    }
+
+    this._scheduleNext();
   }
 
   _render(now) {
@@ -208,6 +296,7 @@ export class CityMap {
     if (!w || !h) return;
 
     ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.scale(this.dpr, this.dpr);
 
     const isDark = this.theme !== 'light';
@@ -227,10 +316,7 @@ export class CityMap {
     const endRow = Math.floor(centerTile.y) + halfRows;
 
     let anyTileLoaded = false;
-    ctx.save();
-    if (isDark) {
-      ctx.filter = 'invert(90%) hue-rotate(180deg) brightness(94%) contrast(88%)';
-    }
+    let fallbackFilterActive = false;
 
     for (let tx = startCol; tx <= endCol; tx++) {
       for (let ty = startRow; ty <= endRow; ty++) {
@@ -240,36 +326,59 @@ export class CityMap {
 
         if (tile && tile.status === 'loaded') {
           anyTileLoaded = true;
-          ctx.drawImage(tile.img, px, py, tilePx + 0.6, tilePx + 0.6);
+          if (isDark) {
+            if (!tile.darkCanvas) {
+              tile.darkCanvas = buildDarkTileCanvas(tile.img);
+            }
+            if (tile.darkCanvas) {
+              if (fallbackFilterActive) {
+                ctx.filter = 'none';
+                fallbackFilterActive = false;
+              }
+              ctx.drawImage(tile.darkCanvas, px, py, tilePx + 0.6, tilePx + 0.6);
+            } else {
+              if (!fallbackFilterActive) {
+                ctx.filter = 'invert(90%) hue-rotate(180deg) brightness(94%) contrast(88%)';
+                fallbackFilterActive = true;
+              }
+              ctx.drawImage(tile.img, px, py, tilePx + 0.6, tilePx + 0.6);
+            }
+          } else {
+            ctx.drawImage(tile.img, px, py, tilePx + 0.6, tilePx + 0.6);
+          }
         } else {
-          // Subtle placeholder grid tile while loading or offline
+          if (fallbackFilterActive) {
+            ctx.filter = 'none';
+            fallbackFilterActive = false;
+          }
           ctx.strokeStyle = isDark ? 'rgba(94, 234, 212, 0.08)' : 'rgba(15, 118, 110, 0.1)';
           ctx.lineWidth = 1;
           ctx.strokeRect(px, py, tilePx, tilePx);
         }
       }
     }
-    ctx.restore();
+
+    if (fallbackFilterActive) {
+      ctx.filter = 'none';
+    }
 
     // Fallback subtle grid lines if offline
     if (!anyTileLoaded) {
       ctx.strokeStyle = isDark ? 'rgba(94, 234, 212, 0.12)' : 'rgba(15, 118, 110, 0.12)';
       ctx.lineWidth = 0.8;
+      ctx.beginPath();
       for (let x = 0; x < w; x += 48) {
-        ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, h);
-        ctx.stroke();
       }
       for (let y = 0; y < h; y += 48) {
-        ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(w, y);
-        ctx.stroke();
       }
+      ctx.stroke();
     }
 
-    // Draw target city smog plume & marker at target coordinates
+    // Target city smog plume & marker
     if (this.targetInfo) {
       const targetTile = latLonToTile(this.targetInfo.lat, this.targetInfo.lon, intZ);
       const sx = w * 0.5 + (targetTile.x - centerTile.x) * tilePx;
@@ -277,7 +386,6 @@ export class CityMap {
       const color = aqiColor(this.targetInfo.aqi);
       const pulse = (Math.sin(now / 360) + 1) * 0.5;
 
-      // Ambient AQI zone radius
       const zoneR = 52 + pulse * 14;
       const grad = ctx.createRadialGradient(sx, sy, 4, sx, sy, zoneR);
       grad.addColorStop(0, `${color}55`);
@@ -288,7 +396,6 @@ export class CityMap {
       ctx.arc(sx, sy, zoneR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Pulsing ring
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
       ctx.globalAlpha = 0.78 - pulse * 0.45;
@@ -297,7 +404,6 @@ export class CityMap {
       ctx.stroke();
       ctx.globalAlpha = 1;
 
-      // Center pin
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(sx, sy, 7, 0, Math.PI * 2);
@@ -307,7 +413,6 @@ export class CityMap {
       ctx.arc(sx, sy, 4.4, 0, Math.PI * 2);
       ctx.fill();
 
-      // City pill badge
       const label = `${this.targetInfo.name} · AQI ${this.targetInfo.aqi ?? '--'}`;
       ctx.font = '700 12px Inter, system-ui, sans-serif';
       const tw = ctx.measureText(label).width;
@@ -326,7 +431,6 @@ export class CityMap {
       ctx.fillText(label, bx + 9, by + 17);
     }
 
-    // Tile attribution (bottom-right)
     ctx.font = '500 10px Inter, system-ui, sans-serif';
     ctx.fillStyle = isDark ? 'rgba(203, 213, 225, 0.65)' : 'rgba(30, 41, 59, 0.65)';
     ctx.textAlign = 'right';

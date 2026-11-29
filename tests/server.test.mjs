@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 
-import { handleRequest } from '../server.mjs';
+import { handleRequest, KEEP_ALIVE_INTERVAL_MS } from '../server.mjs';
 
 function invokeRoute(method, url, bodyObj = null) {
   const rawBody = bodyObj !== null ? JSON.stringify(bodyObj) : '';
@@ -36,7 +36,12 @@ function invokeRoute(method, url, bodyObj = null) {
 }
 
 test('HTTP route handler serves UI and API endpoints cleanly', async () => {
-  // Health
+  // Ping & Health
+  assert.equal(KEEP_ALIVE_INTERVAL_MS, 13 * 60 * 1000);
+  const pingRes = await invokeRoute('GET', '/api/ping');
+  assert.equal(pingRes.status, 200);
+  assert.equal(pingRes.json().ok, true);
+
   const healthRes = await invokeRoute('GET', '/api/health');
   assert.equal(healthRes.status, 200);
   const health = healthRes.json();
