@@ -1,5 +1,5 @@
 /**
- * Self-contained Slippy Tile City Map renderer (OpenStreetMap / CARTO basemaps)
+ * Self-contained Slippy Tile City Map renderer using OpenStreetMap open-source tiles
  * with smooth zoom fly-in transition, drag-to-pan, wheel zoom, dark/light themes,
  * AQI smog radius overlay, and clean offline vector-grid fallback.
  */
@@ -165,17 +165,14 @@ export class CityMap {
     const n = Math.pow(2, z);
     if (y < 0 || y >= n) return null;
     const wrappedX = ((x % n) + n) % n;
-    const style = this.theme === 'light' ? 'rastertiles/voyager' : 'dark_all';
-    const key = `${style}/${z}/${wrappedX}/${y}`;
+    const key = `osm/${z}/${wrappedX}/${y}`;
 
     if (this.tileCache.has(key)) {
       return this.tileCache.get(key);
     }
 
-    const sub = ['a', 'b', 'c', 'd'][(wrappedX + y) % 4];
-    const url = `https://${sub}.basemaps.cartocdn.com/${style}/${z}/${wrappedX}/${y}.png`;
+    const url = `https://tile.openstreetmap.org/${z}/${wrappedX}/${y}.png`;
     const entry = { status: 'loading', img: new Image() };
-    entry.img.crossOrigin = 'anonymous';
     entry.img.onload = () => {
       entry.status = 'loaded';
     };
@@ -230,6 +227,10 @@ export class CityMap {
     const endRow = Math.floor(centerTile.y) + halfRows;
 
     let anyTileLoaded = false;
+    ctx.save();
+    if (isDark) {
+      ctx.filter = 'invert(90%) hue-rotate(180deg) brightness(94%) contrast(88%)';
+    }
 
     for (let tx = startCol; tx <= endCol; tx++) {
       for (let ty = startRow; ty <= endRow; ty++) {
@@ -248,6 +249,7 @@ export class CityMap {
         }
       }
     }
+    ctx.restore();
 
     // Fallback subtle grid lines if offline
     if (!anyTileLoaded) {
@@ -328,7 +330,7 @@ export class CityMap {
     ctx.font = '500 10px Inter, system-ui, sans-serif';
     ctx.fillStyle = isDark ? 'rgba(203, 213, 225, 0.65)' : 'rgba(30, 41, 59, 0.65)';
     ctx.textAlign = 'right';
-    ctx.fillText('© OpenStreetMap · © CARTO', w - 14, h - 48);
+    ctx.fillText('© OpenStreetMap contributors', w - 14, h - 48);
     ctx.textAlign = 'left';
 
     ctx.restore();
