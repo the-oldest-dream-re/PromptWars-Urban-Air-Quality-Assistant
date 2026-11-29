@@ -1,6 +1,7 @@
-import { WORLD_LANDMASSES } from './world-land.js';
+import { WORLD_COUNTRIES } from './world-countries.js';
 
 const DEG = Math.PI / 180;
+const RAD = 180 / Math.PI;
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -29,10 +30,22 @@ function aqiColor(aqi) {
   return '#fb7185';
 }
 
+function pointInRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1];
+    const xj = ring[j][0], yj = ring[j][1];
+    if (Math.abs(xi - xj) > 180) continue; // skip antimeridian wrap edge
+    const intersect = (yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 /**
  * Densify polygon segments so great-circle curvature wraps cleanly around the sphere.
  */
-function densifyRing(ring, maxStepDeg = 5) {
+function densifyRing(ring, maxStepDeg = 4) {
   const out = [];
   for (let i = 0; i < ring.length; i++) {
     const [lon1, lat1] = ring[i];
@@ -55,13 +68,17 @@ function densifyRing(ring, maxStepDeg = 5) {
   return out;
 }
 
-const DENSE_LANDMASSES = WORLD_LANDMASSES.map((ring) => densifyRing(ring, 5));
+const DENSE_COUNTRIES = WORLD_COUNTRIES.map((c) => ({
+  ...c,
+  denseRings: c.rings.map((r) => densifyRing(r, 4))
+}));
 
 export class EarthGlobe {
-  constructor(canvas, { onMarkerSelect, onAnimationState } = {}) {
+  constructor(canvas, { onMarkerSelect, onCountrySelect, onAnimationState } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.onMarkerSelect = onMarkerSelect || (() => {});
+    this.onCountrySelect = onCountrySelect || (() => {});
     this.onAnimationState = onAnimationState || (() => {});
 
     this.centerLon = 55;
@@ -211,6 +228,28 @@ export class EarthGlobe {
     );
   }
 
+  _unproject(px, py) {
+    const w = this.width;
+    const h = this.height;
+    const cx = w * 0.5;
+    const cy = h * 0.54;
+    const R = Math.min(w, h) * 0.34 * this.zoom;
+    const nx = (px - cx) / R;
+    const ny = (cy - py) / R;
+    const rho = Math.hypot(nx, ny);
+    if (rho > 1) return null;
+    const lam0 = this.centerLon * DEG;
+    const phi0 = this.centerLat * DEG;
+    if (rho < 1e-6) {
+      return { lon: wrapLon(this.centerLon), lat: this.centerLat };
+    }
+    const sinC = rho;
+    const cosC = Math.sqrt(Math.max(0, 1 - rho * rho));
+    const phi = Math.asin(cosC * Math.sin(phi0) + (ny * sinC * Math.cos(phi0)) / rho);
+    const lam = lam0 + Math.atan2(nx * sinC, rho * Math.cos(phi0) * cosC - ny * Math.sin(phi0) * sinC);
+    return { lon: wrapLon(lam * RAD), lat: phi * RAD };
+  }
+
   _handleClick(e) {
     const rect = this.canvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
@@ -226,6 +265,17 @@ export class EarthGlobe {
     }
     if (best) {
       this.onMarkerSelect(best);
+      return;
+    }
+
+    const geo = this._unproject(px, py);
+    if (geo) {
+      for (const country of WORLD_COUNTRIES) {
+        if (country.rings.some((ring) => pointInRing(geo.lon, geo.lat, ring))) {
+          this.onCountrySelect({ ...country, lat: geo.lat, lon: geo.lon });
+          return;
+        }
+      }
     }
   }
 
@@ -389,33 +439,57 @@ export class EarthGlobe {
       ctx.stroke();
     }
 
-    // Landmasses clipped to visible hemisphere (clamping z <= 0 points onto unit rim)
-    ctx.fillStyle = '#2d6a5c';
-    ctx.strokeStyle = '#6ec4ad';
-    ctx.lineWidth = Math.max(0.8, 0.9 * Math.sqrt(this.zoom));
+    // All 177 countries with borders clipped smoothly to visible hemisphere
+    const activeCountryLower = (this.activeTarget?.country || '').toLowerCase();
+    ctx.lineWidth = Math.max(0.6, 0.75 * Math.sqrt(this.zoom));
 
-    for (const ring of DENSE_LANDMASSES) {
-      let anyVisible = false;
-      const pts = ring.map(([lon, lat]) => {
-        const p = this._project(lon, lat);
-        if (p.z > 0) anyVisible = true;
-        if (p.z >= 0) {
-          return [cx + p.x * R, cy - p.y * R];
+    for (const country of DENSE_COUNTRIES) {
+      const isHighlighted =
+        activeCountryLower &&
+        (country.name.toLowerCase() === activeCountryLower ||
+          activeCountryLower.includes(country.name.toLowerCase()));
+
+      ctx.fillStyle = isHighlighted ? '#347d6d' : '#286255';
+      ctx.strokeStyle = isHighlighted ? '#99f6e4' : 'rgba(126, 214, 192, 0.65)';
+
+      for (const ring of country.denseRings) {
+        let anyVisible = false;
+        const pts = ring.map(([lon, lat]) => {
+          const p = this._project(lon, lat);
+          if (p.z > 0) anyVisible = true;
+          if (p.z >= 0) {
+            return [cx + p.x * R, cy - p.y * R];
+          }
+          const len = Math.hypot(p.x, p.y) || 1;
+          return [cx + (p.x / len) * R, cy - (p.y / len) * R];
+        });
+
+        if (!anyVisible || pts.length < 3) continue;
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i][0], pts[i][1]);
         }
-        const len = Math.hypot(p.x, p.y) || 1;
-        return [cx + (p.x / len) * R, cy - (p.y / len) * R];
-      });
-
-      if (!anyVisible || pts.length < 3) continue;
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 1; i < pts.length; i++) {
-        ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
     }
+
+    // Subtle country labels (larger countries in orbit, regional countries when zoomed in)
+    const minAreaForLabel = this.zoom >= 1.9 ? 6 : this.zoom >= 1.35 ? 35 : 180;
+    ctx.font = `600 ${this.zoom >= 1.8 ? 10.5 : 9.5}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    for (const country of DENSE_COUNTRIES) {
+      if (country.area < minAreaForLabel || country.name === 'Antarctica') continue;
+      const p = this._project(country.centroid[0], country.centroid[1]);
+      if (p.z < 0.35) continue;
+      const sx = cx + p.x * R;
+      const sy = cy - p.y * R;
+      ctx.fillStyle = 'rgba(226, 245, 240, 0.72)';
+      ctx.fillText(country.name, sx, sy);
+    }
+    ctx.textAlign = 'left';
 
     // Spherical atmospheric rim shading inside disk
     const limb = ctx.createRadialGradient(cx, cy, R * 0.72, cx, cy, R);

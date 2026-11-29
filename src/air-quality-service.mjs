@@ -24,12 +24,44 @@ function deriveInversionStrength(pm25, windKmh) {
   return 'Low';
 }
 
+async function geocodeQuery(query) {
+  const clean = query.trim();
+  const parts = clean.split(',').map((s) => s.trim()).filter(Boolean);
+  const primaryTerm = parts[0] || clean;
+  const qualifier = parts.slice(1).join(' ').toLowerCase();
+
+  const tryFetch = async (term) => {
+    const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(term)}&count=5&language=en&format=json`;
+    const geoData = await fetchJsonWithTimeout(geoUrl);
+    return Array.isArray(geoData?.results) ? geoData.results : [];
+  };
+
+  let results = await tryFetch(clean);
+  if (results.length === 0 && primaryTerm !== clean) {
+    results = await tryFetch(primaryTerm);
+  }
+  if (results.length === 0) return null;
+
+  if (qualifier) {
+    const matched = results.find((r) => {
+      const hay = `${r.admin1 || ''} ${r.country || ''} ${r.country_code || ''}`.toLowerCase();
+      return hay.includes(qualifier);
+    });
+    if (matched) return matched;
+  }
+  return results[0];
+}
+
 /**
  * Resolve air quality for a preset ID or custom city search query.
  * Attempts live Open-Meteo telemetry when online; falls back cleanly to curated presets.
  */
 export async function getAirQualityForLocation({ cityId, query, lat, lon, preferLive = true } = {}) {
-  const preset = cityId && CITY_PRESETS[cityId] ? CITY_PRESETS[cityId] : null;
+  let preset = cityId && CITY_PRESETS[cityId] ? CITY_PRESETS[cityId] : null;
+  if (!preset && query) {
+    const qLower = query.trim().toLowerCase();
+    preset = Object.values(CITY_PRESETS).find((p) => p.name.toLowerCase().includes(qLower)) || null;
+  }
 
   let targetLat = Number.isFinite(Number(lat)) ? Number(lat) : preset?.lat;
   let targetLon = Number.isFinite(Number(lon)) ? Number(lon) : preset?.lon;
@@ -38,9 +70,7 @@ export async function getAirQualityForLocation({ cityId, query, lat, lon, prefer
 
   if (preferLive && query && (!preset || query.toLowerCase() !== preset.name.toLowerCase())) {
     try {
-      const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=en&format=json`;
-      const geoData = await fetchJsonWithTimeout(geoUrl);
-      const first = geoData?.results?.[0];
+      const first = await geocodeQuery(query);
       if (first) {
         targetLat = first.latitude;
         targetLon = first.longitude;
@@ -113,7 +143,11 @@ export async function getAirQualityForLocation({ cityId, query, lat, lon, prefer
   return {
     source: 'preset_baseline',
     ...fallback,
-    name: preset ? fallback.name : (query || fallback.name),
+    cityId: preset?.id || (query || Number.isFinite(Number(lat)) ? 'custom' : fallback.id),
+    name: preset ? fallback.name : (resolvedName || query || fallback.name),
+    country: preset ? fallback.country : (resolvedCountry || ''),
+    lat: Number.isFinite(Number(targetLat)) ? Number(targetLat) : fallback.lat,
+    lon: Number.isFinite(Number(targetLon)) ? Number(targetLon) : fallback.lon,
     category: getAqiCategory(fallback.aqi),
     updatedAt: new Date().toISOString()
   };

@@ -48,14 +48,17 @@ test('HTTP route handler serves UI and API endpoints cleanly', async () => {
   assert.equal(indexRes.status, 200);
   assert.match(indexRes.text, /ClearHearth/);
   assert.match(indexRes.text, /earthGlobeCanvas/);
+  assert.doesNotMatch(indexRes.text, /cityPresetSelect/);
 
   const globeRes = await invokeRoute('GET', '/globe.js');
   assert.equal(globeRes.status, 200);
   assert.match(globeRes.text, /EarthGlobe/);
 
-  const landRes = await invokeRoute('GET', '/world-land.js');
-  assert.equal(landRes.status, 200);
-  assert.match(landRes.text, /WORLD_LANDMASSES/);
+  const countriesRes = await invokeRoute('GET', '/world-countries.js');
+  assert.equal(countriesRes.status, 200);
+  assert.match(countriesRes.text, /WORLD_COUNTRIES/);
+  assert.match(countriesRes.text, /India/);
+  assert.match(countriesRes.text, /France/);
 
   const i18nRes = await invokeRoute('GET', '/i18n.js');
   assert.equal(i18nRes.status, 200);
@@ -67,12 +70,19 @@ test('HTTP route handler serves UI and API endpoints cleanly', async () => {
   const travRes = await invokeRoute('GET', '/../package.json');
   assert.ok(travRes.status === 403 || travRes.status === 404);
 
-  // Air quality preset (live=false for deterministic offline test)
+  // Air quality preset and custom coordinate lookup (live=false for deterministic offline test)
   const aqRes = await invokeRoute('GET', '/api/air-quality?cityId=salt_lake&live=false');
   assert.equal(aqRes.status, 200);
   const aqData = aqRes.json();
   assert.equal(aqData.airQuality.id, 'salt_lake');
   assert.equal(aqData.diurnal.hourly.length, 24);
+
+  const customRes = await invokeRoute('GET', '/api/air-quality?lat=48.85&lon=2.35&query=Paris&live=false');
+  assert.equal(customRes.status, 200);
+  const customData = customRes.json();
+  assert.equal(customData.airQuality.name, 'Paris');
+  assert.equal(customData.airQuality.lat, 48.85);
+  assert.equal(customData.airQuality.lon, 2.35);
 
   // Plan generation
   const planRes = await invokeRoute('POST', '/api/plan', {

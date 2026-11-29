@@ -30,7 +30,6 @@ const els = {
   heroSearchForm: document.getElementById('heroSearchForm'),
   heroSearchInput: document.getElementById('heroSearchInput'),
   locateBtn: document.getElementById('locateBtn'),
-  cityPresetSelect: document.getElementById('cityPresetSelect'),
   languageSelect: document.getElementById('languageSelect'),
   themeToggleBtn: document.getElementById('themeToggleBtn'),
   toggleAssistantBtn: document.getElementById('toggleAssistantBtn'),
@@ -133,7 +132,7 @@ function apiHeaders() {
 function readProfile() {
   return {
     cityId: state.cityId,
-    cityName: state.airQuality?.name || els.cityPresetSelect.selectedOptions[0]?.textContent || 'New Delhi (NCR)',
+    cityName: state.airQuality?.name || 'New Delhi (NCR)',
     householdSize: Number(document.getElementById('householdSize').value || 4),
     dwellingType: document.getElementById('dwellingType').value,
     hasChildren: document.getElementById('hasChildren').checked,
@@ -507,13 +506,13 @@ function enterOrbitalMode() {
   }
 }
 
-async function loadLocationAndPlan({ query, animateGlobe = true } = {}) {
+async function loadLocationAndPlan({ query, lat, lon, label, animateGlobe = true } = {}) {
   els.refreshPlanBtn.disabled = true;
   els.refreshPlanBtn.textContent = 'Updating...';
   if (animateGlobe) {
     enterLocationMode();
     if (els.globePhasePill) {
-      els.globePhasePill.textContent = `Spinning Earth to ${query || els.cityPresetSelect.selectedOptions[0]?.textContent || 'location'}...`;
+      els.globePhasePill.textContent = `Spinning Earth to ${label || query || 'location'}...`;
     }
     els.globeLocationDetail.classList.add('hidden');
     els.globeLocationDetail.classList.remove('arrived');
@@ -522,6 +521,10 @@ async function loadLocationAndPlan({ query, animateGlobe = true } = {}) {
     const params = new URLSearchParams();
     if (query) {
       params.set('query', query);
+    } else if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
+      params.set('lat', String(lat));
+      params.set('lon', String(lon));
+      if (label) params.set('query', label);
     } else {
       params.set('cityId', state.cityId);
     }
@@ -757,7 +760,6 @@ function applyLanguage(code, { refreshPlan = false } = {}) {
   document.documentElement.dir = meta.rtl ? 'rtl' : 'ltr';
 
   els.heroSearchInput.placeholder = t.searchPlaceholder;
-  els.cityPresetSelect.options[0].textContent = t.hotspotsOption;
   els.locateBtn.textContent = t.locateBtn;
   els.assistantBtnLabel.textContent = t.aiAssistantBtn;
   if (document.body.classList.contains('orbital-mode')) {
@@ -843,19 +845,10 @@ function setupEventListeners() {
     setAssistantOpen(false);
   });
 
-  els.cityPresetSelect.addEventListener('change', () => {
-    if (!els.cityPresetSelect.value) return;
-    state.cityId = els.cityPresetSelect.value;
-    els.heroSearchInput.value = '';
-    state.previousInteractionId = null;
-    loadLocationAndPlan({ animateGlobe: true });
-  });
-
   const handleCitySearch = (rawQuery) => {
     const q = rawQuery.trim();
     if (!q) return;
     els.heroSearchInput.value = q;
-    els.cityPresetSelect.value = '';
     state.cityId = 'custom';
     state.previousInteractionId = null;
     loadLocationAndPlan({ query: q, animateGlobe: true });
@@ -964,14 +957,24 @@ async function init() {
     onMarkerSelect: (marker) => {
       if (marker.id) {
         state.cityId = marker.id;
-        els.cityPresetSelect.value = marker.id;
         state.previousInteractionId = null;
-        loadLocationAndPlan({ animateGlobe: true });
+        loadLocationAndPlan({ label: marker.name, animateGlobe: true });
       } else {
         state.cityId = 'custom';
         state.previousInteractionId = null;
         loadLocationAndPlan({ query: marker.name, animateGlobe: true });
       }
+    },
+    onCountrySelect: (country) => {
+      state.cityId = 'custom';
+      state.previousInteractionId = null;
+      els.heroSearchInput.value = country.name;
+      loadLocationAndPlan({
+        lat: country.lat,
+        lon: country.lon,
+        label: country.name,
+        animateGlobe: true
+      });
     },
     onAnimationState: ({ phase, target }) => {
       if (phase === 'orbit') {
