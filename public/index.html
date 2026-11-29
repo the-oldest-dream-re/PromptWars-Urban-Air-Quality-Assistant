@@ -6,106 +6,119 @@
   <title>ClearHearth — Winter Smog &amp; Clean-Air Community Assistant</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
-<body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
+<body class="orbital-mode">
+  <!-- FULL-VIEWPORT STARRY SPACE + GLOBE STAGE -->
+  <section class="space-hero" aria-label="Interactive Earth Smog Explorer">
+    <canvas id="earthGlobeCanvas" aria-label="Interactive 3D Earth Globe showing winter smog locations"></canvas>
+
+    <!-- TOP FLOATING BAR: SEARCH BAR ON TOP OF GLOBE + AI ASSISTANT BESIDE IT -->
+    <header class="floating-command-bar">
+      <div class="brand-compact">
+        <div class="brand-mark-dark" aria-hidden="true">
           <svg viewBox="0 0 28 28" fill="none">
-            <circle cx="14" cy="14" r="12" stroke="currentColor" stroke-width="2" opacity="0.25"/>
+            <circle cx="14" cy="14" r="11.5" stroke="currentColor" stroke-width="1.8" opacity="0.45"/>
             <path d="M7 16.5C9.5 13 12 13 14 15C16 17 18.5 17 21 13.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-            <path d="M9 11C11 8.8 13.5 8.8 15.5 10.5C17 11.8 18.5 11.8 20 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0.7"/>
           </svg>
         </div>
+        <span class="brand-name">ClearHearth</span>
+      </div>
+
+      <div class="command-center">
+        <!-- SEARCH BAR ON TOP OF GLOBE -->
+        <form id="heroSearchForm" class="hero-search-pill">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="heroSearchInput" type="text" placeholder="Search any location on Earth (e.g., New Delhi, Lahore, Milan, Tokyo)..." aria-label="Search any city on Earth" />
+          <label class="sr-only" for="cityPresetSelect">Quick city presets</label>
+          <select id="cityPresetSelect" class="preset-select-dark" title="Quick smog hotspots">
+            <option value="">Hotspots</option>
+            <option value="delhi">New Delhi</option>
+            <option value="lahore">Lahore</option>
+            <option value="salt_lake">Salt Lake City</option>
+            <option value="milan">Milan</option>
+            <option value="krakow">Kraków</option>
+            <option value="beijing">Beijing</option>
+            <option value="ulaanbaatar">Ulaanbaatar</option>
+            <option value="london">London</option>
+          </select>
+          <button type="submit" class="btn btn-primary btn-pill">Locate</button>
+        </form>
+
+        <!-- MY AI ASSISTANT RIGHT BESIDE THE SEARCH BAR -->
+        <div class="assistant-dock-wrap">
+          <button id="toggleAssistantBtn" type="button" class="assistant-trigger-btn" aria-expanded="false" aria-controls="floatingAssistantPanel">
+            <span class="ai-spark" aria-hidden="true">✦</span>
+            <span>AI Assistant</span>
+            <span id="aiModeBadge" class="mode-dot mode-offline" title="Local Scientific Engine"></span>
+          </button>
+          <button id="openSettingsBtn" type="button" class="icon-pill-btn" title="Gemini 4 Hydrogen Settings" aria-label="AI Settings">⚙</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- FLOATING AI ASSISTANT PANEL (OPENS BESIDE/UNDER SEARCH BAR OVER STARRY SKY) -->
+    <aside id="floatingAssistantPanel" class="floating-assistant hidden" aria-label="ClearHearth AI Assistant">
+      <div class="floating-assistant-head">
         <div>
-          <h1>ClearHearth</h1>
-          <p class="tagline">GenAI Winter Smog &amp; Clean-Air Assistant</p>
+          <span class="globe-eyebrow" id="assistantEngineLabel">ClearHearth AI Assistant</span>
+          <h3>Smog &amp; Clean-Air Advisor</h3>
+        </div>
+        <div class="assistant-head-actions">
+          <button id="resetChatBtn" type="button" class="btn btn-outline-light btn-xs">New Thread</button>
+          <button id="closeAssistantBtn" type="button" class="icon-btn-light" aria-label="Close AI Assistant">&times;</button>
         </div>
       </div>
 
-      <div class="location-bar">
-        <label class="sr-only" for="cityPresetSelect">Select smog city</label>
-        <select id="cityPresetSelect" class="select-input">
-          <option value="delhi">New Delhi (NCR)</option>
-          <option value="lahore">Lahore</option>
-          <option value="salt_lake">Salt Lake City</option>
-          <option value="milan">Milan (Po Valley)</option>
-          <option value="krakow">Kraków</option>
-          <option value="beijing">Beijing</option>
-          <option value="ulaanbaatar">Ulaanbaatar</option>
-          <option value="london">London</option>
-        </select>
-        <form id="citySearchForm" class="search-form">
-          <input id="citySearchInput" type="text" placeholder="Or search any city..." aria-label="Search city" />
-          <button type="submit" class="btn btn-secondary">Check Air</button>
-        </form>
+      <div class="quick-prompts dark-prompts">
+        <button type="button" class="prompt-chip dark-chip" data-prompt="Should we open windows right now or wait? Explain why.">Open windows now?</button>
+        <button type="button" class="prompt-chip dark-chip" data-prompt="How do we build a $45 Corsi-Rosenthal box and how much indoor PM2.5 will it cut for our family?">DIY $45 air purifier</button>
+        <button type="button" class="prompt-chip dark-chip" data-prompt="What is the safest school commute and outdoor play plan for children at today's AQI?">Safe kids &amp; commute</button>
+        <button type="button" class="prompt-chip dark-chip" data-prompt="How much indoor NO2 and soot comes from winter gas/wood cooking, and what swaps help most?">Cut cooking &amp; heating smog</button>
       </div>
 
-      <div class="ai-status-area">
-        <span id="aiModeBadge" class="mode-badge mode-offline">Local Scientific Engine</span>
-        <button id="openSettingsBtn" type="button" class="btn btn-outline">AI Settings</button>
+      <div id="chatLog" class="chat-log dark-chat-log" aria-live="polite"></div>
+
+      <form id="chatForm" class="chat-form dark-chat-form">
+        <input id="chatInput" type="text" placeholder="Ask about smog routines, filters, or impact..." required />
+        <button id="chatSubmitBtn" type="submit" class="btn btn-primary btn-sm">Ask</button>
+      </form>
+    </aside>
+
+    <!-- ZOOMED LOCATION DETAILS OVERLAY (REVEALED AFTER SPIN + ZOOM IN) -->
+    <div id="globeLocationDetail" class="globe-detail-overlay hidden" aria-live="polite">
+      <div class="globe-detail-head">
+        <div>
+          <span class="globe-coord" id="globeCoordsLabel">--</span>
+          <h2 id="globeDetailTitle">--</h2>
+        </div>
+        <span id="globeDetailAqiBadge" class="globe-aqi-badge">AQI --</span>
+      </div>
+      <p id="globeDetailNote" class="globe-detail-note"></p>
+      <div class="globe-detail-grid">
+        <div><span>PM2.5</span><strong id="globeDetailPm25">-- µg/m³</strong></div>
+        <div><span>NO₂</span><strong id="globeDetailNo2">-- µg/m³</strong></div>
+        <div><span>Inversion</span><strong id="globeDetailInv">--</strong></div>
+        <div><span>Best Window</span><strong id="globeDetailWin">--</strong></div>
+      </div>
+      <p id="globeDetailContext" class="globe-detail-context"></p>
+      <div class="globe-detail-actions">
+        <a href="#detailsDashboard" class="btn btn-primary btn-sm">Full Routines &amp; Impact ↓</a>
+        <button id="globeResetBtn" type="button" class="btn btn-outline-light btn-sm">Reset to Earth Orbit</button>
       </div>
     </div>
-  </header>
 
-  <main class="container">
-    <!-- INTERACTIVE 3D EARTH GLOBE HERO -->
-    <section class="globe-hero" aria-label="Interactive Earth Smog Explorer">
-      <div class="globe-stage">
-        <canvas id="earthGlobeCanvas" aria-label="Interactive 3D Earth Globe showing winter smog locations"></canvas>
-
-        <div class="globe-hud-top">
-          <span id="globePhasePill" class="globe-phase-pill">Orbital Earth View · Drag to spin or search a city</span>
-          <div class="globe-controls">
-            <button id="globeZoomInBtn" type="button" class="globe-ctrl-btn" title="Zoom in">+</button>
-            <button id="globeZoomOutBtn" type="button" class="globe-ctrl-btn" title="Zoom out">−</button>
-            <button id="globeResetBtn" type="button" class="globe-ctrl-btn globe-reset-btn">Reset Orbit</button>
-          </div>
-        </div>
-
-        <div class="globe-hud-bottom">
-          <span>Click any glowing pin on Earth or search any city to spin &amp; zoom in</span>
-        </div>
+    <!-- BOTTOM GLOBE CONTROLS -->
+    <div class="globe-hud-bottom">
+      <span id="globePhasePill" class="globe-phase-pill">Orbital Earth View · Drag to spin or click a city pin</span>
+      <div class="globe-controls">
+        <button id="globeZoomInBtn" type="button" class="globe-ctrl-btn" title="Zoom in">+</button>
+        <button id="globeZoomOutBtn" type="button" class="globe-ctrl-btn" title="Zoom out">−</button>
+        <button id="globeOrbitQuickBtn" type="button" class="globe-ctrl-btn globe-reset-btn">Orbit</button>
       </div>
+    </div>
+  </section>
 
-      <div class="globe-sidebar">
-        <span class="globe-eyebrow">Global Winter Smog &amp; Airshed Explorer</span>
-        <h2 class="globe-title">Explore Earth’s Air Quality</h2>
-        <p class="globe-subtitle">
-          Search any city or tap a winter smog hotspot—Earth spins to your location, zooms into the local airshed, and loads tailored routines and impact math.
-        </p>
-
-        <form id="heroSearchForm" class="hero-search-form">
-          <input id="heroSearchInput" type="text" placeholder="Search city (e.g., Lahore, Tokyo, Paris, Denver)..." aria-label="Search any city on Earth" />
-          <button type="submit" class="btn btn-primary">Locate &amp; Zoom</button>
-        </form>
-
-        <div id="heroHotspots" class="hero-hotspots" aria-label="Quick smog hotspots"></div>
-
-        <div id="globeLocationDetail" class="globe-detail-card">
-          <div class="globe-detail-head">
-            <div>
-              <span class="globe-coord" id="globeCoordsLabel">28.61°N, 77.21°E</span>
-              <h3 id="globeDetailTitle">New Delhi (NCR)</h3>
-            </div>
-            <span id="globeDetailAqiBadge" class="globe-aqi-badge">AQI --</span>
-          </div>
-          <p id="globeDetailNote" class="globe-detail-note"></p>
-          <div class="globe-detail-grid">
-            <div><span>PM2.5</span><strong id="globeDetailPm25">-- µg/m³</strong></div>
-            <div><span>NO₂</span><strong id="globeDetailNo2">-- µg/m³</strong></div>
-            <div><span>Inversion</span><strong id="globeDetailInv">--</strong></div>
-            <div><span>Best Window</span><strong id="globeDetailWin">--</strong></div>
-          </div>
-          <p id="globeDetailContext" class="globe-detail-context"></p>
-          <div class="globe-detail-actions">
-            <a href="#workspaceSection" class="btn btn-primary btn-sm">Tailor Home Plan ↓</a>
-            <button id="heroRefocusBtn" type="button" class="btn btn-outline-light btn-sm">Re-center &amp; Zoom</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
+  <!-- FULL LOCATION DETAILS, IMPACT SIMULATOR & ROUTINES (REVEALED ON SEARCH) -->
+  <main id="detailsDashboard" class="container hidden">
     <!-- TELEMETRY + 24H INVERSION CURVE -->
     <section class="telemetry-grid" aria-label="Local Air Quality and Thermal Inversion">
       <div class="card telemetry-card">
@@ -280,7 +293,7 @@
         </form>
       </aside>
 
-      <!-- RIGHT: IMPACT SIMULATOR, GENAI BRIEFING, ACTION PILLARS & ADVISOR -->
+      <!-- RIGHT: IMPACT SIMULATOR, GENAI BRIEFING, ACTION PILLARS -->
       <div class="main-column">
         <!-- DIRECT IMPACT SIMULATOR -->
         <section class="card impact-dashboard" aria-label="Direct Impact of Your Choices">
@@ -377,31 +390,6 @@
             </div>
             <div id="pactOutput" class="pact-output"></div>
           </div>
-        </section>
-
-        <!-- GENAI CONVERSATIONAL ADVISOR -->
-        <section class="card advisor-card" aria-label="GenAI Clean-Air Advisor Chat">
-          <div class="advisor-head">
-            <div>
-              <span class="eyebrow">Ask ClearHearth Anything</span>
-              <h2>Interactive Clean-Air Advisor</h2>
-            </div>
-            <button id="resetChatBtn" type="button" class="btn btn-outline btn-sm">New Thread</button>
-          </div>
-
-          <div class="quick-prompts">
-            <button type="button" class="prompt-chip" data-prompt="Should we open windows right now or wait? Explain why.">Can we open windows now?</button>
-            <button type="button" class="prompt-chip" data-prompt="How do we build a $45 Corsi-Rosenthal box and how much indoor PM2.5 will it cut for our family?">DIY Corsi-Rosenthal guide</button>
-            <button type="button" class="prompt-chip" data-prompt="What is the safest school commute and outdoor play plan for children at today's AQI?">Safe school &amp; kids routine</button>
-            <button type="button" class="prompt-chip" data-prompt="How much indoor NO2 and soot comes from winter gas/wood cooking, and what swaps help most?">Cut kitchen &amp; heating smog</button>
-          </div>
-
-          <div id="chatLog" class="chat-log" aria-live="polite"></div>
-
-          <form id="chatForm" class="chat-form">
-            <input id="chatInput" type="text" placeholder="Ask about your commute, mask fit, ventilation timing, heating swaps, or neighborhood actions..." required />
-            <button id="chatSubmitBtn" type="submit" class="btn btn-primary">Ask Advisor</button>
-          </form>
         </section>
       </div>
     </section>

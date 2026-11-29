@@ -158,6 +158,10 @@ export class EarthGlobe {
 
   _bindEvents() {
     window.addEventListener('resize', () => this._resize());
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this._ro = new ResizeObserver(() => this._resize());
+      this._ro.observe(this.canvas.parentElement);
+    }
 
     this.canvas.addEventListener('pointerdown', (e) => {
       this.dragging = true;
@@ -313,8 +317,8 @@ export class EarthGlobe {
     }
 
     const cx = w * 0.5;
-    const cy = h * 0.52;
-    const baseR = Math.min(w, h) * 0.37;
+    const cy = h * 0.54;
+    const baseR = Math.min(w, h) * 0.34;
     const R = baseR * this.zoom;
 
     // Outer atmospheric halo

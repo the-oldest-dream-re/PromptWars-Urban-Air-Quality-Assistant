@@ -23,9 +23,15 @@ const els = {
   globeZoomInBtn: document.getElementById('globeZoomInBtn'),
   globeZoomOutBtn: document.getElementById('globeZoomOutBtn'),
   globeResetBtn: document.getElementById('globeResetBtn'),
+  globeOrbitQuickBtn: document.getElementById('globeOrbitQuickBtn'),
   heroSearchForm: document.getElementById('heroSearchForm'),
   heroSearchInput: document.getElementById('heroSearchInput'),
-  heroHotspots: document.getElementById('heroHotspots'),
+  cityPresetSelect: document.getElementById('cityPresetSelect'),
+  toggleAssistantBtn: document.getElementById('toggleAssistantBtn'),
+  closeAssistantBtn: document.getElementById('closeAssistantBtn'),
+  floatingAssistantPanel: document.getElementById('floatingAssistantPanel'),
+  assistantEngineLabel: document.getElementById('assistantEngineLabel'),
+  detailsDashboard: document.getElementById('detailsDashboard'),
   globeLocationDetail: document.getElementById('globeLocationDetail'),
   globeCoordsLabel: document.getElementById('globeCoordsLabel'),
   globeDetailTitle: document.getElementById('globeDetailTitle'),
@@ -36,10 +42,6 @@ const els = {
   globeDetailInv: document.getElementById('globeDetailInv'),
   globeDetailWin: document.getElementById('globeDetailWin'),
   globeDetailContext: document.getElementById('globeDetailContext'),
-  heroRefocusBtn: document.getElementById('heroRefocusBtn'),
-  cityPresetSelect: document.getElementById('cityPresetSelect'),
-  citySearchForm: document.getElementById('citySearchForm'),
-  citySearchInput: document.getElementById('citySearchInput'),
   aiModeBadge: document.getElementById('aiModeBadge'),
   openSettingsBtn: document.getElementById('openSettingsBtn'),
   aqSourceLabel: document.getElementById('aqSourceLabel'),
@@ -123,8 +125,15 @@ function readProfile() {
 
 function updateModeBadge(mode) {
   const isLive = mode === 'gemini_4_hydrogen' || state.serverGeminiConfigured || Boolean(state.userApiKey);
-  els.aiModeBadge.textContent = isLive ? 'Gemini 4 Hydrogen (Live)' : 'Local Scientific Engine';
-  els.aiModeBadge.className = `mode-badge ${isLive ? 'mode-live' : 'mode-offline'}`;
+  if (els.aiModeBadge) {
+    els.aiModeBadge.className = `mode-dot ${isLive ? 'mode-live' : 'mode-offline'}`;
+    els.aiModeBadge.title = isLive ? 'Gemini 4 Hydrogen (Live)' : 'Local Scientific Engine';
+  }
+  if (els.assistantEngineLabel) {
+    els.assistantEngineLabel.textContent = isLive
+      ? 'ClearHearth AI · Gemini 4 Hydrogen'
+      : 'ClearHearth AI · Local Scientific Engine';
+  }
 }
 
 function renderAirQuality(aq, diurnal) {
@@ -184,11 +193,6 @@ function updateGlobeDetailCard(aq, diurnal) {
   els.globeDetailInv.textContent = `${aq.inversionStrength} (${aq.windKmh} km/h)`;
   els.globeDetailWin.textContent = diurnal.bestWindow.label;
   els.globeDetailContext.textContent = aq.localContext || '';
-
-  // Keep hotspot chip highlight synchronized
-  document.querySelectorAll('.hotspot-chip').forEach((chip) => {
-    chip.classList.toggle('active', chip.dataset.cityId === aq.cityId || chip.dataset.cityId === aq.id);
-  });
 }
 
 function renderDiurnalSvg(diurnal) {
@@ -448,12 +452,34 @@ function renderActionsList() {
   }
 }
 
+function enterLocationMode() {
+  document.body.classList.remove('orbital-mode');
+  document.body.classList.add('location-mode');
+  els.detailsDashboard.classList.remove('hidden');
+}
+
+function enterOrbitalMode() {
+  document.body.classList.remove('location-mode');
+  document.body.classList.add('orbital-mode');
+  els.detailsDashboard.classList.add('hidden');
+  els.globeLocationDetail.classList.add('hidden');
+  els.globeLocationDetail.classList.remove('arrived');
+  els.globePhasePill.textContent = 'Orbital Earth View · Drag to spin or click a city pin';
+  if (state.globe) {
+    state.globe.resetOrbit();
+  }
+}
+
 async function loadLocationAndPlan({ query, animateGlobe = true } = {}) {
   els.refreshPlanBtn.disabled = true;
   els.refreshPlanBtn.textContent = 'Updating...';
-  if (animateGlobe && els.globePhasePill) {
-    els.globePhasePill.textContent = `Spinning Earth to ${query || els.cityPresetSelect.selectedOptions[0]?.textContent || 'location'}...`;
-    els.globeLocationDetail?.classList.remove('arrived');
+  if (animateGlobe) {
+    enterLocationMode();
+    if (els.globePhasePill) {
+      els.globePhasePill.textContent = `Spinning Earth to ${query || els.cityPresetSelect.selectedOptions[0]?.textContent || 'location'}...`;
+    }
+    els.globeLocationDetail.classList.add('hidden');
+    els.globeLocationDetail.classList.remove('arrived');
   }
   try {
     const params = new URLSearchParams();
@@ -470,7 +496,6 @@ async function loadLocationAndPlan({ query, animateGlobe = true } = {}) {
     renderAirQuality(aqData.airQuality, aqData.diurnal);
 
     if (state.globe) {
-      // Ensure searched custom city also appears on the globe pins
       const existing = state.presets.some(
         (m) => Math.abs(m.lat - aqData.airQuality.lat) < 0.25 && Math.abs(m.lon - aqData.airQuality.lon) < 0.25
       );
@@ -483,7 +508,8 @@ async function loadLocationAndPlan({ query, animateGlobe = true } = {}) {
           durationMs: 1750,
           onArrive: () => {
             els.globePhasePill.textContent = `Zoomed into ${aqData.airQuality.name} · AQI ${aqData.airQuality.aqi}`;
-            els.globeLocationDetail?.classList.add('arrived');
+            els.globeLocationDetail.classList.remove('hidden');
+            els.globeLocationDetail.classList.add('arrived');
           }
         });
       }
@@ -670,29 +696,28 @@ async function sendChatQuestion(question) {
   }
 }
 
-function renderHotspotChips(presets) {
-  els.heroHotspots.replaceChildren();
-  for (const city of presets) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'hotspot-chip';
-    btn.dataset.cityId = city.id;
-    btn.textContent = city.name.split(' (')[0];
-    btn.addEventListener('click', () => {
-      state.cityId = city.id;
-      els.cityPresetSelect.value = city.id;
-      els.heroSearchInput.value = '';
-      els.citySearchInput.value = '';
-      state.previousInteractionId = null;
-      loadLocationAndPlan({ animateGlobe: true });
-    });
-    els.heroHotspots.appendChild(btn);
+function setAssistantOpen(open) {
+  els.floatingAssistantPanel.classList.toggle('hidden', !open);
+  els.toggleAssistantBtn.setAttribute('aria-expanded', String(open));
+  if (open) {
+    els.chatInput.focus();
   }
 }
 
 function setupEventListeners() {
+  els.toggleAssistantBtn.addEventListener('click', () => {
+    const isHidden = els.floatingAssistantPanel.classList.contains('hidden');
+    setAssistantOpen(isHidden);
+  });
+
+  els.closeAssistantBtn.addEventListener('click', () => {
+    setAssistantOpen(false);
+  });
+
   els.cityPresetSelect.addEventListener('change', () => {
+    if (!els.cityPresetSelect.value) return;
     state.cityId = els.cityPresetSelect.value;
+    els.heroSearchInput.value = '';
     state.previousInteractionId = null;
     loadLocationAndPlan({ animateGlobe: true });
   });
@@ -701,16 +726,11 @@ function setupEventListeners() {
     const q = rawQuery.trim();
     if (!q) return;
     els.heroSearchInput.value = q;
-    els.citySearchInput.value = q;
+    els.cityPresetSelect.value = '';
     state.cityId = 'custom';
     state.previousInteractionId = null;
     loadLocationAndPlan({ query: q, animateGlobe: true });
   };
-
-  els.citySearchForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    handleCitySearch(els.citySearchInput.value);
-  });
 
   els.heroSearchForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -725,28 +745,8 @@ function setupEventListeners() {
     if (state.globe) state.globe.setZoom(state.globe.zoom / 1.28);
   });
 
-  els.globeResetBtn.addEventListener('click', () => {
-    if (state.globe) {
-      els.globePhasePill.textContent = 'Orbital Earth View · Drag to spin or search a city';
-      els.globeLocationDetail.classList.remove('arrived');
-      state.globe.resetOrbit();
-    }
-  });
-
-  els.heroRefocusBtn.addEventListener('click', () => {
-    if (state.globe && state.airQuality) {
-      els.globePhasePill.textContent = `Spinning Earth to ${state.airQuality.name}...`;
-      els.globeLocationDetail.classList.remove('arrived');
-      state.globe.focusLocation(state.airQuality, {
-        zoomTarget: 2.45,
-        durationMs: 1500,
-        onArrive: () => {
-          els.globePhasePill.textContent = `Zoomed into ${state.airQuality.name} · AQI ${state.airQuality.aqi}`;
-          els.globeLocationDetail.classList.add('arrived');
-        }
-      });
-    }
-  });
+  els.globeResetBtn.addEventListener('click', enterOrbitalMode);
+  els.globeOrbitQuickBtn.addEventListener('click', enterOrbitalMode);
 
   els.commuteKmPerDay.addEventListener('input', () => {
     els.kmReadout.textContent = els.commuteKmPerDay.value;
@@ -865,17 +865,18 @@ async function init() {
     const presetsData = await presetsRes.json();
     state.presets = Array.isArray(presetsData.presets) ? presetsData.presets : [];
     state.globe.setMarkers(state.presets);
-    renderHotspotChips(state.presets);
   } catch {
     state.serverGeminiConfigured = false;
   }
 
+  updateModeBadge('local_scientific_engine');
+
   appendChatMessage(
     'assistant',
-    'Welcome to ClearHearth. Search any city on the Earth globe above or select a hotspot—Earth will spin and zoom into your location with tailored winter smog advice.'
+    'Welcome to ClearHearth. Search any city on Earth above—or ask me anything right now about winter smog routines, indoor air hacks, or DIY purifiers.'
   );
 
-  // Load initial city telemetry silently while keeping Earth in orbital rotation on first open
+  // Preload baseline air data quietly without revealing details until user searches
   await loadLocationAndPlan({ animateGlobe: false });
 }
 
