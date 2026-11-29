@@ -1,4 +1,5 @@
 import { EarthGlobe } from '/globe.js';
+import { INDIAN_LANGUAGES, getLanguageMeta, getUiText } from '/i18n.js';
 
 const state = {
   cityId: 'delhi',
@@ -13,6 +14,7 @@ const state = {
   serverGeminiConfigured: false,
   userApiKey: sessionStorage.getItem('clearhearth_gemini_key') || '',
   enableSearch: sessionStorage.getItem('clearhearth_search') !== 'false',
+  languageCode: localStorage.getItem('clearhearth_lang') || 'en',
   globe: null,
   presets: []
 };
@@ -26,22 +28,44 @@ const els = {
   globeOrbitQuickBtn: document.getElementById('globeOrbitQuickBtn'),
   heroSearchForm: document.getElementById('heroSearchForm'),
   heroSearchInput: document.getElementById('heroSearchInput'),
+  locateBtn: document.getElementById('locateBtn'),
   cityPresetSelect: document.getElementById('cityPresetSelect'),
+  languageSelect: document.getElementById('languageSelect'),
   toggleAssistantBtn: document.getElementById('toggleAssistantBtn'),
+  assistantBtnLabel: document.getElementById('assistantBtnLabel'),
   closeAssistantBtn: document.getElementById('closeAssistantBtn'),
   floatingAssistantPanel: document.getElementById('floatingAssistantPanel'),
   assistantEngineLabel: document.getElementById('assistantEngineLabel'),
+  assistantTitleHeading: document.getElementById('assistantTitleHeading'),
+  promptWindows: document.getElementById('promptWindows'),
+  promptPurifier: document.getElementById('promptPurifier'),
+  promptKids: document.getElementById('promptKids'),
+  promptCooking: document.getElementById('promptCooking'),
   detailsDashboard: document.getElementById('detailsDashboard'),
   globeLocationDetail: document.getElementById('globeLocationDetail'),
   globeCoordsLabel: document.getElementById('globeCoordsLabel'),
   globeDetailTitle: document.getElementById('globeDetailTitle'),
   globeDetailAqiBadge: document.getElementById('globeDetailAqiBadge'),
   globeDetailNote: document.getElementById('globeDetailNote'),
+  detailPm25Label: document.getElementById('detailPm25Label'),
+  detailNo2Label: document.getElementById('detailNo2Label'),
+  detailInvLabel: document.getElementById('detailInvLabel'),
+  detailWinLabel: document.getElementById('detailWinLabel'),
+  fullPlanBtn: document.getElementById('fullPlanBtn'),
   globeDetailPm25: document.getElementById('globeDetailPm25'),
   globeDetailNo2: document.getElementById('globeDetailNo2'),
   globeDetailInv: document.getElementById('globeDetailInv'),
   globeDetailWin: document.getElementById('globeDetailWin'),
   globeDetailContext: document.getElementById('globeDetailContext'),
+  profileHeading: document.getElementById('profileHeading'),
+  impactHeading: document.getElementById('impactHeading'),
+  briefingHeading: document.getElementById('briefingHeading'),
+  ruralTipTitle: document.getElementById('ruralTipTitle'),
+  ruralTipBody: document.getElementById('ruralTipBody'),
+  tabRoutine: document.getElementById('tabRoutine'),
+  tabIndoor: document.getElementById('tabIndoor'),
+  tabAlternative: document.getElementById('tabAlternative'),
+  tabCommunity: document.getElementById('tabCommunity'),
   aiModeBadge: document.getElementById('aiModeBadge'),
   openSettingsBtn: document.getElementById('openSettingsBtn'),
   aqSourceLabel: document.getElementById('aqSourceLabel'),
@@ -533,6 +557,7 @@ async function refreshTailoredPlan(resetSelection = false) {
       profile,
       airQuality: state.airQuality,
       selectedIds: resetSelection ? undefined : Array.from(state.selectedIds),
+      language: getLanguageMeta(state.languageCode),
       enableSearch: state.enableSearch
     })
   });
@@ -560,7 +585,8 @@ async function handleGeneratePact() {
       body: JSON.stringify({
         profile: readProfile(),
         airQuality: state.airQuality,
-        pactType: els.pactTypeSelect.value
+        pactType: els.pactTypeSelect.value,
+        language: getLanguageMeta(state.languageCode)
       })
     });
     const data = await res.json();
@@ -662,6 +688,7 @@ async function sendChatQuestion(question) {
         profile: readProfile(),
         airQuality: state.airQuality,
         previousInteractionId: state.previousInteractionId,
+        language: getLanguageMeta(state.languageCode),
         enableSearch: state.enableSearch
       })
     });
@@ -696,6 +723,73 @@ async function sendChatQuestion(question) {
   }
 }
 
+function populateLanguageSelector() {
+  els.languageSelect.replaceChildren();
+  for (const lang of INDIAN_LANGUAGES) {
+    const opt = document.createElement('option');
+    opt.value = lang.code;
+    opt.textContent = lang.nativeName;
+    els.languageSelect.appendChild(opt);
+  }
+  els.languageSelect.value = state.languageCode;
+}
+
+function applyLanguage(code, { refreshPlan = false } = {}) {
+  const meta = getLanguageMeta(code);
+  const t = getUiText(meta.code);
+  state.languageCode = meta.code;
+  localStorage.setItem('clearhearth_lang', meta.code);
+
+  document.documentElement.lang = meta.code;
+  document.documentElement.dir = meta.rtl ? 'rtl' : 'ltr';
+
+  els.heroSearchInput.placeholder = t.searchPlaceholder;
+  els.cityPresetSelect.options[0].textContent = t.hotspotsOption;
+  els.locateBtn.textContent = t.locateBtn;
+  els.assistantBtnLabel.textContent = t.aiAssistantBtn;
+  if (document.body.classList.contains('orbital-mode')) {
+    els.globePhasePill.textContent = t.orbitStatus;
+  }
+  els.globeOrbitQuickBtn.textContent = t.orbitBtn;
+  els.globeResetBtn.textContent = t.resetOrbitBtn;
+  els.fullPlanBtn.textContent = t.fullPlanBtn;
+  els.assistantTitleHeading.textContent = t.assistantTitle;
+  els.resetChatBtn.textContent = t.newThreadBtn;
+  els.chatInput.placeholder = t.askPlaceholder;
+  els.chatSubmitBtn.textContent = t.askBtn;
+  els.promptWindows.textContent = t.promptWindows;
+  els.promptPurifier.textContent = t.promptPurifier;
+  els.promptKids.textContent = t.promptKids;
+  els.promptCooking.textContent = t.promptCooking;
+
+  els.detailPm25Label.textContent = t.pm25Label;
+  els.detailNo2Label.textContent = t.no2Label;
+  els.detailInvLabel.textContent = t.inversionLabel;
+  els.detailWinLabel.textContent = t.bestWindowLabel;
+
+  els.profileHeading.textContent = t.profileHeading;
+  els.refreshPlanBtn.textContent = t.updatePlanBtn;
+  els.impactHeading.textContent = t.impactHeading;
+  els.briefingHeading.textContent = t.briefingHeading;
+  els.ruralTipTitle.textContent = t.ruralTipTitle;
+  els.ruralTipBody.textContent = t.ruralTipBody;
+
+  els.tabRoutine.textContent = t.tabRoutine;
+  els.tabIndoor.textContent = t.tabIndoor;
+  els.tabAlternative.textContent = t.tabAlternative;
+  els.tabCommunity.textContent = t.tabCommunity;
+
+  if (els.chatLog.children.length <= 1) {
+    els.chatLog.replaceChildren();
+    appendChatMessage('assistant', t.welcomeChat);
+  }
+
+  if (refreshPlan && state.airQuality) {
+    state.previousInteractionId = null;
+    refreshTailoredPlan(false);
+  }
+}
+
 function setAssistantOpen(open) {
   els.floatingAssistantPanel.classList.toggle('hidden', !open);
   els.toggleAssistantBtn.setAttribute('aria-expanded', String(open));
@@ -705,6 +799,10 @@ function setAssistantOpen(open) {
 }
 
 function setupEventListeners() {
+  els.languageSelect.addEventListener('change', () => {
+    applyLanguage(els.languageSelect.value, { refreshPlan: true });
+  });
+
   els.toggleAssistantBtn.addEventListener('click', () => {
     const isHidden = els.floatingAssistantPanel.classList.contains('hidden');
     setAssistantOpen(isHidden);
@@ -853,7 +951,9 @@ async function init() {
     }
   });
 
+  populateLanguageSelector();
   setupEventListeners();
+  applyLanguage(state.languageCode, { refreshPlan: false });
 
   try {
     const [healthRes, presetsRes] = await Promise.all([
@@ -870,11 +970,6 @@ async function init() {
   }
 
   updateModeBadge('local_scientific_engine');
-
-  appendChatMessage(
-    'assistant',
-    'Welcome to ClearHearth. Search any city on Earth above—or ask me anything right now about winter smog routines, indoor air hacks, or DIY purifiers.'
-  );
 
   // Preload baseline air data quietly without revealing details until user searches
   await loadLocationAndPlan({ animateGlobe: false });

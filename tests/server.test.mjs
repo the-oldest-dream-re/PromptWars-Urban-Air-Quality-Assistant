@@ -57,6 +57,12 @@ test('HTTP route handler serves UI and API endpoints cleanly', async () => {
   assert.equal(landRes.status, 200);
   assert.match(landRes.text, /WORLD_LANDMASSES/);
 
+  const i18nRes = await invokeRoute('GET', '/i18n.js');
+  assert.equal(i18nRes.status, 200);
+  assert.match(i18nRes.text, /INDIAN_LANGUAGES/);
+  assert.match(i18nRes.text, /Santali/);
+  assert.match(i18nRes.text, /Manipuri/);
+
   // Path traversal protection
   const travRes = await invokeRoute('GET', '/../package.json');
   assert.ok(travRes.status === 403 || travRes.status === 404);

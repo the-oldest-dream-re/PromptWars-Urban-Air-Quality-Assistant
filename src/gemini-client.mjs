@@ -133,19 +133,26 @@ async function callInteractionsApi({ apiKey, body, timeoutMs = 22000 }) {
   }
 }
 
+function buildLanguageDirective(language) {
+  if (!language || !language.code || language.code === 'en') return '';
+  return ` IMPORTANT: Write ALL user-facing text values strictly in ${language.name} (${language.nativeName}) using simple, warm, everyday wording accessible to families in both rural villages and cities (explain terms plainly, e.g., cooking smoke, crop-residue/leaf burning, midday window opening).`;
+}
+
 export async function generateGeminiTailoredPlan({
   apiKey,
   profile,
   airQuality,
   baseline,
   diurnal,
+  language = null,
   enableSearch = false
 }) {
   const systemInstruction =
     'You are ClearHearth, an environmental health & urban air-quality advisor helping families and communities navigate severe winter smog. ' +
     'Give practical, empathetic, location-tailored routines, indoor air hacks, and sustainable alternatives. ' +
     'Always explain the causal mechanism (thermal inversion, cold-start NOx, indoor infiltration, combustion soot) and the direct measurable impact on both lung exposure and neighborhood emissions. ' +
-    'Do not invent live sensor numbers beyond the provided telemetry.';
+    'Do not invent live sensor numbers beyond the provided telemetry.' +
+    buildLanguageDirective(language);
 
   const prompt = [
     `Location: ${profile.cityName} (AQI ${airQuality.aqi}, PM2.5 ${airQuality.pm25} µg/m³, NO2 ${airQuality.no2} µg/m³, Temp ${airQuality.tempC}°C, Wind ${airQuality.windKmh} km/h, Inversion: ${airQuality.inversionStrength}).`,
@@ -186,10 +193,12 @@ export async function generateGeminiCommunityPact({
   profile,
   airQuality,
   diurnal,
-  pactType = 'neighborhood'
+  pactType = 'neighborhood',
+  language = null
 }) {
   const systemInstruction =
-    'You are ClearHearth, a community clean-air organizer. Create realistic, neighbor-friendly winter smog pacts with clear pollution reduction explanations.';
+    'You are ClearHearth, a community clean-air organizer. Create realistic, neighbor-friendly winter smog pacts with clear pollution reduction explanations.' +
+    buildLanguageDirective(language);
 
   const prompt =
     `Create a "${pactType}" winter clean-air community pact for ${profile.cityName} (AQI ${airQuality.aqi}, PM2.5 ${airQuality.pm25} µg/m³). ` +
@@ -226,12 +235,14 @@ export async function chatWithGeminiAdvisor({
   baseline,
   diurnal,
   previousInteractionId = null,
+  language = null,
   enableSearch = true
 }) {
   const systemInstruction =
     'You are ClearHearth, a GenAI winter smog & indoor air quality assistant powered by Gemini 4 Hydrogen. ' +
     'Tailor every answer to the user’s location, household vulnerabilities, and lifestyle. ' +
-    'Structure advice clearly: (1) Immediate actionable recommendation, (2) Why it works scientifically in winter smog, and (3) Direct quantified impact on personal exposure and community emissions. Keep responses concise, empathetic, and practical.';
+    'Structure advice clearly: (1) Immediate actionable recommendation, (2) Why it works scientifically in winter smog, and (3) Direct quantified impact on personal exposure and community emissions. Keep responses concise, empathetic, and practical.' +
+    buildLanguageDirective(language);
 
   const contextHeader = previousInteractionId
     ? `[Updated context: ${profile.cityName}, AQI ${airQuality.aqi}, PM2.5 ${airQuality.pm25} µg/m³, Indoor ~${baseline.indoorPm25} µg/m³, Best window ${diurnal.bestWindow.label}]\n`

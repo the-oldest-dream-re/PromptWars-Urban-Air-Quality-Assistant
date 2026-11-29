@@ -40,14 +40,16 @@
             <option value="ulaanbaatar">Ulaanbaatar</option>
             <option value="london">London</option>
           </select>
-          <button type="submit" class="btn btn-primary btn-pill">Locate</button>
+          <button id="locateBtn" type="submit" class="btn btn-primary btn-pill">Locate</button>
         </form>
 
-        <!-- MY AI ASSISTANT RIGHT BESIDE THE SEARCH BAR -->
+        <!-- REGIONAL INDIAN LANGUAGE SELECTOR + AI ASSISTANT BESIDE SEARCH BAR -->
         <div class="assistant-dock-wrap">
+          <label class="sr-only" for="languageSelect">Select regional Indian language</label>
+          <select id="languageSelect" class="lang-select-dark" title="Choose language (All 22 Indian languages + English)"></select>
           <button id="toggleAssistantBtn" type="button" class="assistant-trigger-btn" aria-expanded="false" aria-controls="floatingAssistantPanel">
             <span class="ai-spark" aria-hidden="true">✦</span>
-            <span>AI Assistant</span>
+            <span id="assistantBtnLabel">AI Assistant</span>
             <span id="aiModeBadge" class="mode-dot mode-offline" title="Local Scientific Engine"></span>
           </button>
           <button id="openSettingsBtn" type="button" class="icon-pill-btn" title="Gemini 4 Hydrogen Settings" aria-label="AI Settings">⚙</button>
@@ -60,7 +62,7 @@
       <div class="floating-assistant-head">
         <div>
           <span class="globe-eyebrow" id="assistantEngineLabel">ClearHearth AI Assistant</span>
-          <h3>Smog &amp; Clean-Air Advisor</h3>
+          <h3 id="assistantTitleHeading">Smog &amp; Clean-Air Advisor</h3>
         </div>
         <div class="assistant-head-actions">
           <button id="resetChatBtn" type="button" class="btn btn-outline-light btn-xs">New Thread</button>
@@ -69,16 +71,16 @@
       </div>
 
       <div class="quick-prompts dark-prompts">
-        <button type="button" class="prompt-chip dark-chip" data-prompt="Should we open windows right now or wait? Explain why.">Open windows now?</button>
-        <button type="button" class="prompt-chip dark-chip" data-prompt="How do we build a $45 Corsi-Rosenthal box and how much indoor PM2.5 will it cut for our family?">DIY $45 air purifier</button>
-        <button type="button" class="prompt-chip dark-chip" data-prompt="What is the safest school commute and outdoor play plan for children at today's AQI?">Safe kids &amp; commute</button>
-        <button type="button" class="prompt-chip dark-chip" data-prompt="How much indoor NO2 and soot comes from winter gas/wood cooking, and what swaps help most?">Cut cooking &amp; heating smog</button>
+        <button id="promptWindows" type="button" class="prompt-chip dark-chip" data-prompt="Should we open windows right now or wait? Explain why.">Open windows now?</button>
+        <button id="promptPurifier" type="button" class="prompt-chip dark-chip" data-prompt="How do we build a $45 Corsi-Rosenthal box and how much indoor PM2.5 will it cut for our family?">Low-cost air filter</button>
+        <button id="promptKids" type="button" class="prompt-chip dark-chip" data-prompt="What is the safest school commute and outdoor play plan for children at today's AQI?">Safe kids &amp; commute</button>
+        <button id="promptCooking" type="button" class="prompt-chip dark-chip" data-prompt="How much indoor NO2 and soot comes from winter gas/wood cooking, and what swaps help most?">Chulha &amp; kitchen smoke</button>
       </div>
 
       <div id="chatLog" class="chat-log dark-chat-log" aria-live="polite"></div>
 
       <form id="chatForm" class="chat-form dark-chat-form">
-        <input id="chatInput" type="text" placeholder="Ask about smog routines, filters, or impact..." required />
+        <input id="chatInput" type="text" placeholder="Ask about smog routines, chulha smoke, filters, or impact..." required />
         <button id="chatSubmitBtn" type="submit" class="btn btn-primary btn-sm">Ask</button>
       </form>
     </aside>
@@ -94,14 +96,14 @@
       </div>
       <p id="globeDetailNote" class="globe-detail-note"></p>
       <div class="globe-detail-grid">
-        <div><span>PM2.5</span><strong id="globeDetailPm25">-- µg/m³</strong></div>
-        <div><span>NO₂</span><strong id="globeDetailNo2">-- µg/m³</strong></div>
-        <div><span>Inversion</span><strong id="globeDetailInv">--</strong></div>
-        <div><span>Best Window</span><strong id="globeDetailWin">--</strong></div>
+        <div><span id="detailPm25Label">PM2.5</span><strong id="globeDetailPm25">-- µg/m³</strong></div>
+        <div><span id="detailNo2Label">NO₂</span><strong id="globeDetailNo2">-- µg/m³</strong></div>
+        <div><span id="detailInvLabel">Smog Trap</span><strong id="globeDetailInv">--</strong></div>
+        <div><span id="detailWinLabel">Best Clean Window</span><strong id="globeDetailWin">--</strong></div>
       </div>
       <p id="globeDetailContext" class="globe-detail-context"></p>
       <div class="globe-detail-actions">
-        <a href="#detailsDashboard" class="btn btn-primary btn-sm">Full Routines &amp; Impact ↓</a>
+        <a id="fullPlanBtn" href="#detailsDashboard" class="btn btn-primary btn-sm">Full Routines &amp; Impact ↓</a>
         <button id="globeResetBtn" type="button" class="btn btn-outline-light btn-sm">Reset to Earth Orbit</button>
       </div>
     </div>
@@ -187,7 +189,7 @@
         <div class="panel-head">
           <div>
             <span class="eyebrow">Tailor to Your Home</span>
-            <h2>Family &amp; Lifestyle</h2>
+            <h2 id="profileHeading">Family &amp; Lifestyle</h2>
           </div>
           <button id="refreshPlanBtn" type="button" class="btn btn-primary btn-sm">Update Plan</button>
         </div>
@@ -300,7 +302,7 @@
           <div class="impact-head">
             <div>
               <span class="eyebrow">Live Choice Simulator · Toggle Actions Below</span>
-              <h2>Direct Impact on Your Lungs &amp; Neighborhood</h2>
+              <h2 id="impactHeading">Direct Impact on Your Lungs &amp; Neighborhood</h2>
             </div>
             <div class="selected-counter">
               <span id="selectedCountBadge">0</span> choices active
@@ -353,11 +355,15 @@
           <div class="briefing-head">
             <div>
               <span class="eyebrow" id="briefingSourceLabel">Tailored Briefing</span>
-              <h2>Today’s Smog Strategy</h2>
+              <h2 id="briefingHeading">Today’s Smog Strategy</h2>
             </div>
             <span id="aiWarningTag" class="warning-pill hidden"></span>
           </div>
           <p id="executiveSummary" class="executive-summary">Calculating tailored guidance...</p>
+          <div id="ruralGuidanceBox" class="rural-guidance-box">
+            <strong id="ruralTipTitle">Rural &amp; Low-Cost Clean-Air Guidance</strong>
+            <p id="ruralTipBody"></p>
+          </div>
           <div id="scheduleStrip" class="schedule-strip"></div>
           <div id="briefingCitations" class="citations-row hidden"></div>
         </section>
@@ -365,10 +371,10 @@
         <!-- TABS: ROUTINES, IAQ HACKS, SUSTAINABLE ALTERNATIVES, COMMUNITY PACT -->
         <section class="card actions-section" aria-label="Actionable Recommendations">
           <div class="tabs-bar" role="tablist">
-            <button class="tab-btn active" role="tab" data-tab="routine" aria-selected="true">Low-Emission Routines</button>
-            <button class="tab-btn" role="tab" data-tab="indoor" aria-selected="false">Indoor Air Quality Hacks</button>
-            <button class="tab-btn" role="tab" data-tab="alternative" aria-selected="false">Sustainable Alternatives</button>
-            <button class="tab-btn" role="tab" data-tab="community" aria-selected="false">Community Pact Builder</button>
+            <button id="tabRoutine" class="tab-btn active" role="tab" data-tab="routine" aria-selected="true">Low-Emission Routines</button>
+            <button id="tabIndoor" class="tab-btn" role="tab" data-tab="indoor" aria-selected="false">Indoor Air Quality Hacks</button>
+            <button id="tabAlternative" class="tab-btn" role="tab" data-tab="alternative" aria-selected="false">Sustainable Alternatives</button>
+            <button id="tabCommunity" class="tab-btn" role="tab" data-tab="community" aria-selected="false">Community Pact Builder</button>
           </div>
 
           <div id="actionsList" class="actions-list"></div>

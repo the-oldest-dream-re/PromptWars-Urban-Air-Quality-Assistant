@@ -148,6 +148,7 @@ export async function handleRequest(req, res) {
             airQuality,
             baseline: catalog.baseline,
             diurnal: catalog.diurnal,
+            language: body.language || null,
             enableSearch: Boolean(body.enableSearch)
           });
           mode = 'gemini_4_hydrogen';
@@ -218,7 +219,8 @@ export async function handleRequest(req, res) {
             profile,
             airQuality,
             diurnal,
-            pactType
+            pactType,
+            language: body.language || null
           });
           sendJson(res, 200, { mode: 'gemini_4_hydrogen', pact });
           return;
@@ -264,6 +266,7 @@ export async function handleRequest(req, res) {
             baseline,
             diurnal,
             previousInteractionId: body.previousInteractionId || null,
+            language: body.language || null,
             enableSearch: body.enableSearch !== false
           });
           sendJson(res, 200, { mode: 'gemini_4_hydrogen', ...reply });

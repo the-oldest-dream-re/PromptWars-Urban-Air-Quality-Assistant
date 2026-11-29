@@ -1052,6 +1052,46 @@ body.location-mode .space-hero {
   gap: 6px;
 }
 
+.lang-select-dark {
+  background: rgba(9, 24, 34, 0.86);
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  color: #f8fafc;
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  max-width: 175px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+}
+
+.lang-select-dark option {
+  background: #0b1e29;
+  color: #f8fafc;
+}
+
+.rural-guidance-box {
+  background: #f0fdf9;
+  border: 1px solid #99d5cc;
+  border-left: 4px solid var(--primary);
+  border-radius: 10px;
+  padding: 10px 13px;
+  margin-bottom: 12px;
+}
+
+.rural-guidance-box strong {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--primary-dark);
+  margin-bottom: 3px;
+}
+
+.rural-guidance-box p {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+
 .assistant-trigger-btn {
   display: inline-flex;
   align-items: center;

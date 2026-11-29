@@ -14,6 +14,7 @@ import {
 } from '../src/impact-engine.mjs';
 import { CITY_PRESETS } from '../src/presets.mjs';
 import { extractInteractionOutput } from '../src/gemini-client.mjs';
+import { INDIAN_LANGUAGES, UI_TRANSLATIONS } from '../public/i18n.js';
 
 test('pm25ToAqi maps standard EPA breakpoints accurately', () => {
   assert.equal(pm25ToAqi(0), 0);
@@ -132,4 +133,15 @@ test('extractInteractionOutput parses Interactions API steps and url_citation an
   assert.equal(out.text, 'Use metro and HEPA.');
   assert.equal(out.citations.length, 1);
   assert.equal(out.citations[0].url, 'https://airnow.gov');
+});
+
+test('i18n supports English plus all 22 regional Indian languages with complete translations', () => {
+  assert.equal(INDIAN_LANGUAGES.length, 23);
+  for (const lang of INDIAN_LANGUAGES) {
+    const dict = UI_TRANSLATIONS[lang.code];
+    assert.ok(dict, `Missing UI_TRANSLATIONS for ${lang.code}`);
+    assert.ok(dict.searchPlaceholder && dict.searchPlaceholder.length > 5);
+    assert.ok(dict.ruralTipBody && dict.ruralTipBody.length > 10);
+    assert.ok(dict.welcomeChat && dict.welcomeChat.length > 10);
+  }
 });
