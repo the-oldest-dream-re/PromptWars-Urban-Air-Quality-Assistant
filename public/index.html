@@ -41,7 +41,6 @@
             <span id="aiModeBadge" class="mode-dot mode-offline" title="Local Scientific Engine"></span>
           </button>
           <button id="themeToggleBtn" type="button" class="icon-pill-btn" title="Switch Light / Dark Mode" aria-label="Toggle Light or Dark Mode">☀️</button>
-          <button id="openSettingsBtn" type="button" class="icon-pill-btn" title="Gemini 4 Hydrogen Settings" aria-label="AI Settings">⚙</button>
         </div>
       </div>
     </header>
@@ -393,31 +392,6 @@
       </div>
     </section>
   </main>
-
-  <!-- AI SETTINGS MODAL -->
-  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2 id="settingsTitle">Gemini 4 Hydrogen Settings</h2>
-        <button id="closeSettingsBtn" type="button" class="icon-btn" aria-label="Close">&times;</button>
-      </div>
-      <p class="muted-text">
-        ClearHearth works immediately with its built-in <strong>Local Scientific Engine</strong>. To unlock live <strong>Gemini 4 Hydrogen</strong> reasoning and Google Search grounding, configure <code>GEMINI_API_KEY</code> on the server or paste a key below (stored only in your browser session).
-      </p>
-      <label class="modal-field">
-        <span>Optional Browser Session Gemini API Key</span>
-        <input id="apiKeyInput" type="password" placeholder="AIza..." autocomplete="off" />
-      </label>
-      <label class="check-pill">
-        <input type="checkbox" id="enableSearchToggle" checked />
-        <span>Enable Google Search grounding for live local transit/policy context</span>
-      </label>
-      <div class="modal-footer">
-        <button id="clearKeyBtn" type="button" class="btn btn-outline">Clear Key</button>
-        <button id="saveSettingsBtn" type="button" class="btn btn-primary">Save &amp; Refresh Plan</button>
-      </div>
-    </div>
-  </div>
 
   <script type="module" src="/app.js"></script>
 </body>

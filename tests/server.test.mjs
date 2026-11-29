@@ -49,6 +49,7 @@ test('HTTP route handler serves UI and API endpoints cleanly', async () => {
   assert.match(indexRes.text, /ClearHearth/);
   assert.match(indexRes.text, /earthGlobeCanvas/);
   assert.doesNotMatch(indexRes.text, /cityPresetSelect/);
+  assert.doesNotMatch(indexRes.text, /settingsModal/);
 
   const globeRes = await invokeRoute('GET', '/globe.js');
   assert.equal(globeRes.status, 200);

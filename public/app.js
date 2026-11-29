@@ -12,8 +12,7 @@ const state = {
   activeTab: 'routine',
   previousInteractionId: null,
   serverGeminiConfigured: false,
-  userApiKey: sessionStorage.getItem('clearhearth_gemini_key') || '',
-  enableSearch: sessionStorage.getItem('clearhearth_search') !== 'false',
+  enableSearch: true,
   languageCode: localStorage.getItem('clearhearth_lang') || 'en',
   theme: localStorage.getItem('clearhearth_theme') || 'dark',
   globe: null,
@@ -68,7 +67,6 @@ const els = {
   tabAlternative: document.getElementById('tabAlternative'),
   tabCommunity: document.getElementById('tabCommunity'),
   aiModeBadge: document.getElementById('aiModeBadge'),
-  openSettingsBtn: document.getElementById('openSettingsBtn'),
   aqSourceLabel: document.getElementById('aqSourceLabel'),
   aqCityTitle: document.getElementById('aqCityTitle'),
   aqClimateNote: document.getElementById('aqClimateNote'),
@@ -112,21 +110,11 @@ const els = {
   chatForm: document.getElementById('chatForm'),
   chatInput: document.getElementById('chatInput'),
   chatSubmitBtn: document.getElementById('chatSubmitBtn'),
-  resetChatBtn: document.getElementById('resetChatBtn'),
-  settingsModal: document.getElementById('settingsModal'),
-  closeSettingsBtn: document.getElementById('closeSettingsBtn'),
-  apiKeyInput: document.getElementById('apiKeyInput'),
-  enableSearchToggle: document.getElementById('enableSearchToggle'),
-  clearKeyBtn: document.getElementById('clearKeyBtn'),
-  saveSettingsBtn: document.getElementById('saveSettingsBtn')
+  resetChatBtn: document.getElementById('resetChatBtn')
 };
 
 function apiHeaders() {
-  const headers = { 'Content-Type': 'application/json' };
-  if (state.userApiKey) {
-    headers['x-user-gemini-key'] = state.userApiKey;
-  }
-  return headers;
+  return { 'Content-Type': 'application/json' };
 }
 
 function readProfile() {
@@ -149,7 +137,7 @@ function readProfile() {
 }
 
 function updateModeBadge(mode) {
-  const isLive = mode === 'gemini_4_hydrogen' || state.serverGeminiConfigured || Boolean(state.userApiKey);
+  const isLive = mode === 'gemini_4_hydrogen' || state.serverGeminiConfigured;
   if (els.aiModeBadge) {
     els.aiModeBadge.className = `mode-dot ${isLive ? 'mode-live' : 'mode-offline'}`;
     els.aiModeBadge.title = isLive ? 'Gemini 4 Hydrogen (Live)' : 'Local Scientific Engine';
@@ -916,39 +904,8 @@ function setupEventListeners() {
     els.chatLog.replaceChildren();
     appendChatMessage(
       'assistant',
-      'New clean-air session started. Ask about ventilation timing, DIY air filters, commute swaps, or protecting children and seniors during winter smog.'
+      getUiText(state.languageCode).welcomeChat
     );
-  });
-
-  els.openSettingsBtn.addEventListener('click', () => {
-    els.apiKeyInput.value = state.userApiKey;
-    els.enableSearchToggle.checked = state.enableSearch;
-    els.settingsModal.classList.remove('hidden');
-  });
-
-  els.closeSettingsBtn.addEventListener('click', () => {
-    els.settingsModal.classList.add('hidden');
-  });
-
-  els.clearKeyBtn.addEventListener('click', () => {
-    state.userApiKey = '';
-    els.apiKeyInput.value = '';
-    sessionStorage.removeItem('clearhearth_gemini_key');
-    updateModeBadge('local_scientific_engine');
-  });
-
-  els.saveSettingsBtn.addEventListener('click', () => {
-    state.userApiKey = els.apiKeyInput.value.trim();
-    state.enableSearch = els.enableSearchToggle.checked;
-    if (state.userApiKey) {
-      sessionStorage.setItem('clearhearth_gemini_key', state.userApiKey);
-    } else {
-      sessionStorage.removeItem('clearhearth_gemini_key');
-    }
-    sessionStorage.setItem('clearhearth_search', String(state.enableSearch));
-    els.settingsModal.classList.add('hidden');
-    state.previousInteractionId = null;
-    refreshTailoredPlan(false);
   });
 }
 
