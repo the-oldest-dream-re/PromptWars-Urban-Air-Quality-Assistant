@@ -15,6 +15,7 @@ const state = {
   userApiKey: sessionStorage.getItem('clearhearth_gemini_key') || '',
   enableSearch: sessionStorage.getItem('clearhearth_search') !== 'false',
   languageCode: localStorage.getItem('clearhearth_lang') || 'en',
+  theme: localStorage.getItem('clearhearth_theme') || 'dark',
   globe: null,
   presets: []
 };
@@ -31,6 +32,7 @@ const els = {
   locateBtn: document.getElementById('locateBtn'),
   cityPresetSelect: document.getElementById('cityPresetSelect'),
   languageSelect: document.getElementById('languageSelect'),
+  themeToggleBtn: document.getElementById('themeToggleBtn'),
   toggleAssistantBtn: document.getElementById('toggleAssistantBtn'),
   assistantBtnLabel: document.getElementById('assistantBtnLabel'),
   closeAssistantBtn: document.getElementById('closeAssistantBtn'),
@@ -241,12 +243,13 @@ function renderDiurnalSvg(diurnal) {
   const endW = diurnal.bestWindow.endHour;
 
   // Highlight optimal midday mixing window
+  const isDark = state.theme === 'dark';
   const highlight = document.createElementNS(ns, 'rect');
   highlight.setAttribute('x', String(padL + startW * barW));
   highlight.setAttribute('y', String(padT));
   highlight.setAttribute('width', String((endW - startW) * barW));
   highlight.setAttribute('height', String(plotH));
-  highlight.setAttribute('fill', '#d1fae5');
+  highlight.setAttribute('fill', isDark ? 'rgba(20, 184, 166, 0.18)' : '#d1fae5');
   highlight.setAttribute('rx', '4');
   svg.appendChild(highlight);
 
@@ -262,7 +265,7 @@ function renderDiurnalSvg(diurnal) {
     rect.setAttribute('width', Math.max(4, barW - 4).toFixed(1));
     rect.setAttribute('height', barH.toFixed(1));
     rect.setAttribute('rx', '2');
-    rect.setAttribute('fill', inWindow ? '#0f766e' : pt.inversionTrapped ? '#d97706' : '#64748b');
+    rect.setAttribute('fill', inWindow ? (isDark ? '#2dd4bf' : '#0f766e') : pt.inversionTrapped ? '#f59e0b' : '#64748b');
 
     const title = document.createElementNS(ns, 'title');
     title.textContent = `${pt.label} · ~${pt.pm25} µg/m³ PM2.5 (AQI ${pt.aqi})`;
@@ -275,7 +278,7 @@ function renderDiurnalSvg(diurnal) {
       lbl.setAttribute('y', String(height - 5));
       lbl.setAttribute('font-size', '9');
       lbl.setAttribute('text-anchor', 'middle');
-      lbl.setAttribute('fill', '#52636b');
+      lbl.setAttribute('fill', isDark ? '#94a3b8' : '#52636b');
       lbl.textContent = `${String(idx).padStart(2, '0')}h`;
       svg.appendChild(lbl);
     }
@@ -286,7 +289,7 @@ function renderDiurnalSvg(diurnal) {
   yMaxLbl.setAttribute('x', '2');
   yMaxLbl.setAttribute('y', String(padT + 8));
   yMaxLbl.setAttribute('font-size', '9');
-  yMaxLbl.setAttribute('fill', '#52636b');
+  yMaxLbl.setAttribute('fill', isDark ? '#94a3b8' : '#52636b');
   yMaxLbl.textContent = `${Math.round(maxVal)}`;
   svg.appendChild(yMaxLbl);
 
@@ -434,25 +437,28 @@ function renderActionsList() {
     summary.className = 'action-summary';
     summary.textContent = act.summary;
 
-    const causal = document.createElement('div');
-    causal.className = 'causal-grid';
+    const directLine = document.createElement('p');
+    directLine.className = 'action-direct-line';
+    const directStrong = document.createElement('strong');
+    directStrong.textContent = 'Direct impact: ';
+    directLine.append(directStrong, document.createTextNode(act.directImpact));
 
-    const makeBox = (heading, text) => {
-      const box = document.createElement('div');
-      box.className = 'causal-box';
+    const details = document.createElement('details');
+    details.className = 'why-details';
+
+    const detSum = document.createElement('summary');
+    detSum.textContent = 'Why this works & emissions breakdown';
+
+    const detBody = document.createElement('div');
+    detBody.className = 'why-details-body';
+
+    const makeLine = (heading, text) => {
+      const p = document.createElement('p');
       const st = document.createElement('strong');
-      st.textContent = heading;
-      const span = document.createElement('span');
-      span.textContent = text;
-      box.append(st, span);
-      return box;
+      st.textContent = `${heading}: `;
+      p.append(st, document.createTextNode(text));
+      return p;
     };
-
-    causal.append(
-      makeBox('Why It Matters', act.cause),
-      makeBox('Physical Mechanism', act.mechanism),
-      makeBox('Direct Impact', act.directImpact)
-    );
 
     const metrics = document.createElement('div');
     metrics.className = 'action-metrics';
@@ -471,7 +477,14 @@ function renderActionsList() {
       metrics.appendChild(span);
     }
 
-    card.append(top, summary, causal, metrics);
+    detBody.append(
+      makeLine('Why it matters', act.cause),
+      makeLine('How it works', act.mechanism),
+      metrics
+    );
+    details.append(detSum, detBody);
+
+    card.append(top, summary, directLine, details);
     els.actionsList.appendChild(card);
   }
 }
@@ -798,7 +811,25 @@ function setAssistantOpen(open) {
   }
 }
 
+function applyTheme(theme) {
+  const isDark = theme !== 'light';
+  state.theme = isDark ? 'dark' : 'light';
+  localStorage.setItem('clearhearth_theme', state.theme);
+  document.body.classList.toggle('dark-theme', isDark);
+  if (els.themeToggleBtn) {
+    els.themeToggleBtn.textContent = isDark ? '☀️' : '🌙';
+    els.themeToggleBtn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+  }
+  if (state.diurnal) {
+    renderDiurnalSvg(state.diurnal);
+  }
+}
+
 function setupEventListeners() {
+  els.themeToggleBtn.addEventListener('click', () => {
+    applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+  });
+
   els.languageSelect.addEventListener('change', () => {
     applyLanguage(els.languageSelect.value, { refreshPlan: true });
   });
@@ -952,6 +983,7 @@ async function init() {
   });
 
   populateLanguageSelector();
+  applyTheme(state.theme);
   setupEventListeners();
   applyLanguage(state.languageCode, { refreshPlan: false });
 

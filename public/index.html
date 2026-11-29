@@ -6,7 +6,7 @@
   <title>ClearHearth — Winter Smog &amp; Clean-Air Community Assistant</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
-<body class="orbital-mode">
+<body class="orbital-mode dark-theme">
   <!-- FULL-VIEWPORT STARRY SPACE + GLOBE STAGE -->
   <section class="space-hero" aria-label="Interactive Earth Smog Explorer">
     <canvas id="earthGlobeCanvas" aria-label="Interactive 3D Earth Globe showing winter smog locations"></canvas>
@@ -52,6 +52,7 @@
             <span id="assistantBtnLabel">AI Assistant</span>
             <span id="aiModeBadge" class="mode-dot mode-offline" title="Local Scientific Engine"></span>
           </button>
+          <button id="themeToggleBtn" type="button" class="icon-pill-btn" title="Switch Light / Dark Mode" aria-label="Toggle Light or Dark Mode">☀️</button>
           <button id="openSettingsBtn" type="button" class="icon-pill-btn" title="Gemini 4 Hydrogen Settings" aria-label="AI Settings">⚙</button>
         </div>
       </div>
@@ -219,38 +220,24 @@
               <input type="checkbox" id="hasSeniorsOrAsthma" checked />
               <span>Seniors / asthma / sensitivity</span>
             </label>
-            <label class="check-pill">
-              <input type="checkbox" id="indoorCombustion" checked />
-              <span>Incense, candles, or coils used</span>
-            </label>
           </div>
 
           <label>
-            <span>Window &amp; door sealing</span>
-            <select id="windowSeal">
-              <option value="leaky">Drafty / older frames</option>
-              <option value="average" selected>Average winter seal</option>
-              <option value="tight">Well-sealed / double-glazed</option>
+            <span>Primary commute</span>
+            <select id="commuteMode">
+              <option value="petrol_car" selected>Petrol Car (Solo)</option>
+              <option value="diesel_car">Diesel Car (Solo)</option>
+              <option value="motorbike">Motorbike / Scooter</option>
+              <option value="transit">Metro / Bus / Carpool</option>
+              <option value="ev">Electric Vehicle</option>
+              <option value="walk_cycle">Walk / Cycle</option>
             </select>
           </label>
 
-          <div class="form-row two-col">
-            <label>
-              <span>Primary commute</span>
-              <select id="commuteMode">
-                <option value="petrol_car" selected>Petrol Car (Solo)</option>
-                <option value="diesel_car">Diesel Car (Solo)</option>
-                <option value="motorbike">Motorbike / Scooter</option>
-                <option value="transit">Metro / Bus / Carpool</option>
-                <option value="ev">Electric Vehicle</option>
-                <option value="walk_cycle">Walk / Cycle</option>
-              </select>
-            </label>
-            <label>
-              <span>Daily km (<strong id="kmReadout">18</strong> km)</span>
-              <input type="range" id="commuteKmPerDay" min="0" max="80" step="2" value="18" />
-            </label>
-          </div>
+          <label>
+            <span>Daily commute (<strong id="kmReadout">18</strong> km/day)</span>
+            <input type="range" id="commuteKmPerDay" min="0" max="80" step="2" value="18" />
+          </label>
 
           <label>
             <span>Winter heating source</span>
@@ -273,25 +260,43 @@
             </select>
           </label>
 
-          <div class="form-row two-col">
-            <label>
-              <span>Indoor filtration</span>
-              <select id="filtration">
-                <option value="none" selected>None yet</option>
-                <option value="corsi_rosenthal">DIY Corsi-Rosenthal Box</option>
-                <option value="hepa">Portable HEPA Purifier</option>
-                <option value="merv13">Central MERV-13 HVAC</option>
-              </select>
-            </label>
-            <label>
-              <span>Budget comfort</span>
-              <select id="budgetTier">
-                <option value="zero_cost">Zero-cost habits</option>
-                <option value="low_cost" selected>Low-cost DIY (&lt;$50)</option>
-                <option value="upgrade_ready">Upgrade-ready</option>
-              </select>
-            </label>
-          </div>
+          <details class="more-profile-details">
+            <summary>More home &amp; filter options</summary>
+            <div class="more-profile-body">
+              <label class="check-pill">
+                <input type="checkbox" id="indoorCombustion" checked />
+                <span>Incense, candles, or coils used</span>
+              </label>
+
+              <label>
+                <span>Window &amp; door sealing</span>
+                <select id="windowSeal">
+                  <option value="leaky">Drafty / older frames</option>
+                  <option value="average" selected>Average winter seal</option>
+                  <option value="tight">Well-sealed / double-glazed</option>
+                </select>
+              </label>
+
+              <label>
+                <span>Indoor filtration</span>
+                <select id="filtration">
+                  <option value="none" selected>None yet</option>
+                  <option value="corsi_rosenthal">DIY Corsi-Rosenthal Box</option>
+                  <option value="hepa">Portable HEPA Purifier</option>
+                  <option value="merv13">Central MERV-13 HVAC</option>
+                </select>
+              </label>
+
+              <label>
+                <span>Budget comfort</span>
+                <select id="budgetTier">
+                  <option value="zero_cost">Zero-cost habits</option>
+                  <option value="low_cost" selected>Low-cost DIY (&lt;$50)</option>
+                  <option value="upgrade_ready">Upgrade-ready</option>
+                </select>
+              </label>
+            </div>
+          </details>
         </form>
       </aside>
 
