@@ -42,23 +42,6 @@
 
 ---
 
-## Running Locally
-
-Requires **Node.js 20+** (zero `npm install` packages required).
-
-1. *(Optional)* Copy `.env.example` to `.env` and add any free AI provider key (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, or `OPENAI_API_KEY`), or run Ollama locally—or leave empty to use the live tool agent + on-device browser neural AI.
-2. Start the server:
-
-```powershell
-node server.mjs
-# Or if using Antigravity's bundled Node runtime:
-agy-node.cmd server.mjs
-```
-
-3. Open **http://127.0.0.1:3080** in your browser.
-
----
-
 ## Running Tests
 
 ```powershell
@@ -66,14 +49,3 @@ node --test tests/impact-engine.test.mjs tests/server.test.mjs
 # Or:
 agy-node.cmd --test tests/impact-engine.test.mjs tests/server.test.mjs
 ```
-
----
-
-## Deploying to Render
-
-This repository includes `render.yaml` and automatically binds to `0.0.0.0:$PORT` when `PORT` is injected.
-
-1. Push the repository to GitHub.
-2. In the [Render Dashboard](https://dashboard.render.com/), choose **New + → Blueprint** (or create a Node Web Service with `buildCommand: npm test`, `startCommand: node server.mjs`, `healthCheckPath: /api/health`).
-3. *(Optional)* Set `GEMINI_API_KEY` (or `GROQ_API_KEY` / `OPENROUTER_API_KEY`) in Render Environment Variables for instant server-side cloud LLM tool-calling; otherwise ClearHearth uses its live tool agent and in-browser neural AI automatically.
-4. `server.mjs` automatically reads Render’s `RENDER_EXTERNAL_URL` and pings `/api/ping` every **13 minutes** to help keep free-tier instances responsive.
