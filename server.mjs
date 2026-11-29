@@ -19,6 +19,12 @@ import {
   generateGeminiCommunityPact,
   chatWithGeminiAdvisor
 } from './src/gemini-client.mjs';
+import {
+  localizePlanResult,
+  localizeAirQualityPayload,
+  localizeOfflineChat,
+  localizeOfflinePact
+} from './src/offline-localization.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -118,8 +124,12 @@ export async function handleRequest(req, res) {
       const lat = url.searchParams.get('lat') || undefined;
       const lon = url.searchParams.get('lon') || undefined;
       const preferLive = url.searchParams.get('live') !== 'false';
+      const lang = url.searchParams.get('lang') || 'en';
 
-      const aq = await getAirQualityForLocation({ cityId, query, lat, lon, preferLive });
+      const aq = localizeAirQualityPayload(
+        await getAirQualityForLocation({ cityId, query, lat, lon, preferLive }),
+        lang
+      );
       const diurnal = buildDiurnalSchedule(aq);
       sendJson(res, 200, { airQuality: aq, diurnal });
       return;
@@ -127,6 +137,7 @@ export async function handleRequest(req, res) {
 
     if (req.method === 'POST' && pathname === '/api/plan') {
       const body = await readJsonBody(req);
+      const langCode = body.language?.code || 'en';
       const profile = normalizeProfile(body.profile);
       const airQuality = body.airQuality || (await getAirQualityForLocation({ cityId: profile.cityId, query: profile.cityName }));
       const catalog = generateActionCatalog(profile, airQuality);
@@ -191,21 +202,26 @@ export async function handleRequest(req, res) {
         };
       }
 
-      sendJson(res, 200, {
-        mode,
-        aiWarning,
-        profile,
-        airQuality,
-        ...catalog,
-        selectedIds,
-        summary,
-        aiInsights
-      });
+      const payload = localizePlanResult(
+        {
+          mode,
+          aiWarning,
+          profile,
+          airQuality,
+          ...catalog,
+          selectedIds,
+          summary,
+          aiInsights
+        },
+        langCode
+      );
+      sendJson(res, 200, payload);
       return;
     }
 
     if (req.method === 'POST' && pathname === '/api/community-pact') {
       const body = await readJsonBody(req);
+      const langCode = body.language?.code || 'en';
       const profile = normalizeProfile(body.profile);
       const airQuality = body.airQuality || (await getAirQualityForLocation({ cityId: profile.cityId, query: profile.cityName }));
       const diurnal = buildDiurnalSchedule(airQuality);
@@ -229,6 +245,12 @@ export async function handleRequest(req, res) {
         }
       }
 
+      if (langCode !== 'en') {
+        const pact = localizeOfflinePact(profile, airQuality, diurnal, pactType, langCode);
+        sendJson(res, 200, { mode: 'local_scientific_engine', pact });
+        return;
+      }
+
       const offline = generateOfflineCommunityPact(profile, airQuality, pactType);
       sendJson(res, 200, {
         mode: 'local_scientific_engine',
@@ -244,6 +266,7 @@ export async function handleRequest(req, res) {
 
     if (req.method === 'POST' && pathname === '/api/chat') {
       const body = await readJsonBody(req);
+      const langCode = body.language?.code || 'en';
       const message = typeof body.message === 'string' ? body.message.trim() : '';
       if (!message) {
         sendJson(res, 400, { error: 'Message is required' });
@@ -272,7 +295,10 @@ export async function handleRequest(req, res) {
           sendJson(res, 200, { mode: 'gemini_4_hydrogen', ...reply });
           return;
         } catch (err) {
-          const fallback = generateOfflineChatReply(message, profile, airQuality);
+          const fallback =
+            langCode !== 'en'
+              ? localizeOfflineChat(message, profile, airQuality, diurnal, baseline, langCode)
+              : generateOfflineChatReply(message, profile, airQuality);
           sendJson(res, 200, {
             mode: 'local_scientific_engine',
             aiWarning: `Gemini API error (${err.message}); answered using Local Scientific Engine.`,
@@ -282,7 +308,10 @@ export async function handleRequest(req, res) {
         }
       }
 
-      const reply = generateOfflineChatReply(message, profile, airQuality);
+      const reply =
+        langCode !== 'en'
+          ? localizeOfflineChat(message, profile, airQuality, diurnal, baseline, langCode)
+          : generateOfflineChatReply(message, profile, airQuality);
       sendJson(res, 200, { mode: 'local_scientific_engine', ...reply });
       return;
     }

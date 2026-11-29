@@ -119,4 +119,39 @@ test('HTTP route handler serves UI and API endpoints cleanly', async () => {
   assert.equal(chatRes.status, 200);
   const chatData = chatRes.json();
   assert.ok(chatData.answer.length > 30);
+
+  // Full localization check across /api/air-quality, /api/plan, /api/community-pact, and /api/chat
+  const hiAq = (await invokeRoute('GET', '/api/air-quality?cityId=delhi&live=false&lang=hi')).json();
+  assert.match(hiAq.airQuality.climateNote, /हवा/);
+
+  const hiPlan = (
+    await invokeRoute('POST', '/api/plan', {
+      profile: { cityId: 'delhi', cityName: 'New Delhi (NCR)' },
+      airQuality: hiAq.airQuality,
+      language: { code: 'hi', name: 'Hindi' }
+    })
+  ).json();
+  assert.match(hiPlan.aiInsights.executiveSummary, /हवा|धुंध|PM2\.5/);
+  assert.match(hiPlan.aiInsights.dailyScheduleHighlights[0].timeBlock, /सुबह/);
+  assert.match(hiPlan.actions[0].title, /[\u0900-\u097F]/);
+
+  const bnPact = (
+    await invokeRoute('POST', '/api/community-pact', {
+      profile: { cityId: 'delhi', cityName: 'Kolkata' },
+      airQuality: aqData.airQuality,
+      pactType: 'neighborhood',
+      language: { code: 'bn', name: 'Bengali' }
+    })
+  ).json();
+  assert.match(bnPact.pact.title, /[\u0980-\u09FF]/);
+
+  const taChat = (
+    await invokeRoute('POST', '/api/chat', {
+      message: 'Should we open windows?',
+      profile: { cityId: 'delhi', cityName: 'Chennai' },
+      airQuality: aqData.airQuality,
+      language: { code: 'ta', name: 'Tamil' }
+    })
+  ).json();
+  assert.match(taChat.answer, /[\u0B80-\u0BFF]/);
 });

@@ -76,15 +76,52 @@ const els = {
   pm25Value: document.getElementById('pm25Value'),
   pm10Value: document.getElementById('pm10Value'),
   no2Value: document.getElementById('no2Value'),
+  wxLabel: document.getElementById('wxLabel'),
   wxValue: document.getElementById('wxValue'),
   inversionBadge: document.getElementById('inversionBadge'),
+  driversLabel: document.getElementById('driversLabel'),
   driversChips: document.getElementById('driversChips'),
+  curveEyebrow: document.getElementById('curveEyebrow'),
+  curveHeading: document.getElementById('curveHeading'),
+  bestAiringPrefix: document.getElementById('bestAiringPrefix'),
   bestWindowLabel: document.getElementById('bestWindowLabel'),
+  chartCaption: document.getElementById('chartCaption'),
   diurnalChartContainer: document.getElementById('diurnalChartContainer'),
+  profileEyebrow: document.getElementById('profileEyebrow'),
+  householdSizeLabel: document.getElementById('householdSizeLabel'),
+  dwellingTypeLabel: document.getElementById('dwellingTypeLabel'),
+  dwellingType: document.getElementById('dwellingType'),
+  hasChildrenLabel: document.getElementById('hasChildrenLabel'),
+  hasSeniorsLabel: document.getElementById('hasSeniorsLabel'),
+  commuteModeLabel: document.getElementById('commuteModeLabel'),
+  commuteMode: document.getElementById('commuteMode'),
+  commuteKmLabelPrefix: document.getElementById('commuteKmLabelPrefix'),
+  commuteKmUnit: document.getElementById('commuteKmUnit'),
+  heatingSourceLabel: document.getElementById('heatingSourceLabel'),
+  heatingSource: document.getElementById('heatingSource'),
+  cookingFuelLabel: document.getElementById('cookingFuelLabel'),
+  cookingFuel: document.getElementById('cookingFuel'),
+  moreHomeSummary: document.getElementById('moreHomeSummary'),
+  indoorCombustionLabel: document.getElementById('indoorCombustionLabel'),
+  windowSealLabel: document.getElementById('windowSealLabel'),
+  windowSeal: document.getElementById('windowSeal'),
+  filtrationLabel: document.getElementById('filtrationLabel'),
+  filtration: document.getElementById('filtration'),
+  budgetTierLabel: document.getElementById('budgetTierLabel'),
+  budgetTier: document.getElementById('budgetTier'),
   profileForm: document.getElementById('profileForm'),
   refreshPlanBtn: document.getElementById('refreshPlanBtn'),
   kmReadout: document.getElementById('kmReadout'),
   commuteKmPerDay: document.getElementById('commuteKmPerDay'),
+  impactEyebrow: document.getElementById('impactEyebrow'),
+  choicesActiveSuffix: document.getElementById('choicesActiveSuffix'),
+  statIndoorLabel: document.getElementById('statIndoorLabel'),
+  statDoseLabel: document.getElementById('statDoseLabel'),
+  statCommunityLabel: document.getElementById('statCommunityLabel'),
+  statBlockLabel: document.getElementById('statBlockLabel'),
+  doseSubLine: document.getElementById('doseSubLine'),
+  noxSubLine: document.getElementById('noxSubLine'),
+  blockSubLine: document.getElementById('blockSubLine'),
   selectedCountBadge: document.getElementById('selectedCountBadge'),
   indoorBefore: document.getElementById('indoorBefore'),
   indoorAfter: document.getElementById('indoorAfter'),
@@ -103,6 +140,8 @@ const els = {
   briefingCitations: document.getElementById('briefingCitations'),
   actionsList: document.getElementById('actionsList'),
   communityPanel: document.getElementById('communityPanel'),
+  pactHeading: document.getElementById('pactHeading'),
+  pactSub: document.getElementById('pactSub'),
   pactTypeSelect: document.getElementById('pactTypeSelect'),
   generatePactBtn: document.getElementById('generatePactBtn'),
   pactOutput: document.getElementById('pactOutput'),
@@ -152,23 +191,26 @@ function updateModeBadge(mode) {
 function renderAirQuality(aq, diurnal) {
   state.airQuality = aq;
   state.diurnal = diurnal;
+  const t = getUiText(state.languageCode);
 
   els.aqSourceLabel.textContent =
-    aq.source === 'live_open_meteo' ? 'Live Atmospheric Telemetry (Open-Meteo)' : 'Winter Inversion Baseline Profile';
+    aq.source === 'live_open_meteo' ? t.aqSourceLive : t.aqSourcePreset;
   els.aqCityTitle.textContent = aq.country && !aq.name.includes(aq.country) ? `${aq.name}, ${aq.country}` : aq.name;
   els.aqClimateNote.textContent = aq.climateNote || '';
 
   const cat = aq.category || { label: 'Moderate', color: '#ca8a04', bg: '#fef9c3' };
+  const localizedTierLabel = t.aqiTiers?.[cat.tier] || cat.label;
   els.aqiPill.style.background = cat.bg;
   els.aqiPill.style.color = cat.color;
   els.aqiValue.textContent = aq.aqi;
-  els.aqiLabel.textContent = cat.label;
+  els.aqiLabel.textContent = localizedTierLabel;
 
   els.pm25Value.textContent = aq.pm25;
   els.pm10Value.textContent = aq.pm10;
   els.no2Value.textContent = aq.no2;
   els.wxValue.textContent = `${aq.windKmh} km/h · ${aq.tempC}°C`;
-  els.inversionBadge.textContent = `Inversion: ${aq.inversionStrength}`;
+  const localizedInv = aq.localizedInversion || t.inversionTiers?.[aq.inversionStrength] || aq.inversionStrength;
+  els.inversionBadge.textContent = `${t.inversionPrefix} ${localizedInv}`;
 
   els.driversChips.replaceChildren();
   for (const drv of aq.primaryDrivers || []) {
@@ -193,17 +235,20 @@ function formatCoords(lat, lon) {
 }
 
 function updateGlobeDetailCard(aq, diurnal) {
+  const t = getUiText(state.languageCode);
   const cat = aq.category || { label: 'Moderate', color: '#ca8a04', bg: '#fef9c3' };
+  const localizedCat = t.aqiTiers?.[cat.tier] || cat.label;
+  const localizedInv = aq.localizedInversion || t.inversionTiers?.[aq.inversionStrength] || aq.inversionStrength;
   els.globeCoordsLabel.textContent = formatCoords(aq.lat, aq.lon);
   els.globeDetailTitle.textContent =
     aq.country && !aq.name.includes(aq.country) ? `${aq.name}, ${aq.country}` : aq.name;
-  els.globeDetailAqiBadge.textContent = `AQI ${aq.aqi} · ${cat.label}`;
+  els.globeDetailAqiBadge.textContent = `AQI ${aq.aqi} · ${localizedCat}`;
   els.globeDetailAqiBadge.style.background = cat.bg;
   els.globeDetailAqiBadge.style.color = cat.color;
   els.globeDetailNote.textContent = aq.climateNote || '';
   els.globeDetailPm25.textContent = `${aq.pm25} µg/m³`;
   els.globeDetailNo2.textContent = `${aq.no2} µg/m³`;
-  els.globeDetailInv.textContent = `${aq.inversionStrength} (${aq.windKmh} km/h)`;
+  els.globeDetailInv.textContent = `${localizedInv} (${aq.windKmh} km/h)`;
   els.globeDetailWin.textContent = diurnal.bestWindow.label;
   els.globeDetailContext.textContent = aq.localContext || '';
 }
@@ -310,30 +355,44 @@ function recalculateSummaryClientSide() {
   const pct = state.baseline.dailyInhaledUg > 0 ? Math.round((cappedDose / state.baseline.dailyInhaledUg) * 100) : 0;
   const blockPm25Kg = Number(((pm25AvoidedGWeek * 4.3 * 50) / 1000).toFixed(2));
 
+  const t = getUiText(state.languageCode);
+  const fmtStr = (pattern, vars) => String(pattern || '').replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ''));
+
   els.selectedCountBadge.textContent = String(selected.length);
   els.indoorBefore.textContent = String(state.baseline.indoorPm25);
   els.indoorAfter.textContent = String(projectedIndoorPm25);
   els.whoComparison.textContent =
     projectedIndoorPm25 <= 15
-      ? 'Meets WHO 24h safe target (≤15 µg/m³)'
-      : `Down from ${(state.baseline.indoorPm25 / 15).toFixed(1)}× to ${(projectedIndoorPm25 / 15).toFixed(1)}× WHO guideline`;
+      ? t.whoSafeTarget
+      : fmtStr(t.whoRatioPattern, {
+          before: (state.baseline.indoorPm25 / 15).toFixed(1),
+          after: (projectedIndoorPm25 / 15).toFixed(1)
+        });
 
   els.doseBefore.textContent = String(state.baseline.dailyInhaledUg);
   els.doseAfter.textContent = String(projectedDose);
   els.doseReductionPct.textContent = `${pct}%`;
+  if (els.doseSubLine) {
+    els.doseSubLine.textContent = fmtStr(t.cleanerAirPattern, { pct: `${pct}%` }).replace('%%', '%');
+  }
 
   els.pm25AvoidedWeek.textContent = pm25AvoidedGWeek.toFixed(1);
   els.noxAvoidedWeek.textContent = noxAvoidedGWeek.toFixed(1);
+  if (els.noxSubLine) {
+    els.noxSubLine.textContent = fmtStr(t.noxAvoidedPattern, { nox: noxAvoidedGWeek.toFixed(1) });
+  }
   els.co2SavedMonth.textContent = String(Math.round(co2SavedKgMonth));
   els.blockPm25Kg.textContent = String(blockPm25Kg);
+  if (els.blockSubLine) {
+    els.blockSubLine.textContent = fmtStr(t.blockPm25Pattern, { kg: blockPm25Kg });
+  }
 }
 
 function renderBriefing(data) {
+  const t = getUiText(state.languageCode);
   updateModeBadge(data.mode);
   els.briefingSourceLabel.textContent =
-    data.mode === 'gemini_4_hydrogen'
-      ? 'Gemini 4 Hydrogen · Personalized Briefing'
-      : 'Local Scientific Engine · Personalized Briefing';
+    data.mode === 'gemini_4_hydrogen' ? t.briefingSourceLive : t.briefingSourceLocal;
 
   if (data.aiWarning) {
     els.aiWarningTag.textContent = data.aiWarning;
@@ -424,17 +483,18 @@ function renderActionsList() {
     summary.className = 'action-summary';
     summary.textContent = act.summary;
 
+    const t = getUiText(state.languageCode);
     const directLine = document.createElement('p');
     directLine.className = 'action-direct-line';
     const directStrong = document.createElement('strong');
-    directStrong.textContent = 'Direct impact: ';
+    directStrong.textContent = `${t.directImpactPrefix} `;
     directLine.append(directStrong, document.createTextNode(act.directImpact));
 
     const details = document.createElement('details');
     details.className = 'why-details';
 
     const detSum = document.createElement('summary');
-    detSum.textContent = 'Why this works & emissions breakdown';
+    detSum.textContent = t.whyWorksSummary;
 
     const detBody = document.createElement('div');
     detBody.className = 'why-details-body';
@@ -442,7 +502,7 @@ function renderActionsList() {
     const makeLine = (heading, text) => {
       const p = document.createElement('p');
       const st = document.createElement('strong');
-      st.textContent = `${heading}: `;
+      st.textContent = `${heading} `;
       p.append(st, document.createTextNode(text));
       return p;
     };
@@ -450,8 +510,8 @@ function renderActionsList() {
     const metrics = document.createElement('div');
     metrics.className = 'action-metrics';
     const pills = [
-      act.impacts.doseReductionUg > 0 ? `-${act.impacts.doseReductionUg} µg/day inhaled PM2.5` : null,
-      act.impacts.indoorPm25Drop > 0 ? `-${act.impacts.indoorPm25Drop} µg/m³ indoor air` : null,
+      act.impacts.doseReductionUg > 0 ? `-${act.impacts.doseReductionUg} µg/day PM2.5` : null,
+      act.impacts.indoorPm25Drop > 0 ? `-${act.impacts.indoorPm25Drop} µg/m³` : null,
       act.impacts.pm25AvoidedGWeek > 0 ? `-${act.impacts.pm25AvoidedGWeek} g PM2.5/wk` : null,
       act.impacts.noxAvoidedGWeek > 0 ? `-${act.impacts.noxAvoidedGWeek} g NOₓ/wk` : null,
       act.impacts.co2SavedKgMonth > 0 ? `-${act.impacts.co2SavedKgMonth} kg CO₂e/mo` : null
@@ -465,8 +525,8 @@ function renderActionsList() {
     }
 
     detBody.append(
-      makeLine('Why it matters', act.cause),
-      makeLine('How it works', act.mechanism),
+      makeLine(t.whyItMattersLabel, act.cause),
+      makeLine(t.howItWorksLabel, act.mechanism),
       metrics
     );
     details.append(detSum, detBody);
@@ -483,30 +543,33 @@ function enterLocationMode() {
 }
 
 function enterOrbitalMode() {
+  const t = getUiText(state.languageCode);
   document.body.classList.remove('location-mode');
   document.body.classList.add('orbital-mode');
   els.detailsDashboard.classList.add('hidden');
   els.globeLocationDetail.classList.add('hidden');
   els.globeLocationDetail.classList.remove('arrived');
-  els.globePhasePill.textContent = 'Orbital Earth View · Drag to spin or click a city pin';
+  els.globePhasePill.textContent = t.orbitStatus;
   if (state.globe) {
     state.globe.resetOrbit();
   }
 }
 
-async function loadLocationAndPlan({ query, lat, lon, label, animateGlobe = true } = {}) {
+async function loadLocationAndPlan({ query, lat, lon, label, animateGlobe = true, resetSelection = true } = {}) {
+  const t = getUiText(state.languageCode);
   els.refreshPlanBtn.disabled = true;
-  els.refreshPlanBtn.textContent = 'Updating...';
+  els.refreshPlanBtn.textContent = t.updatingBtn;
   if (animateGlobe) {
     enterLocationMode();
     if (els.globePhasePill) {
-      els.globePhasePill.textContent = `Spinning Earth to ${label || query || 'location'}...`;
+      els.globePhasePill.textContent = `${t.spinningTo} ${label || query || ''}`.trim();
     }
     els.globeLocationDetail.classList.add('hidden');
     els.globeLocationDetail.classList.remove('arrived');
   }
   try {
     const params = new URLSearchParams();
+    params.set('lang', state.languageCode);
     if (query) {
       params.set('query', query);
     } else if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
@@ -535,7 +598,8 @@ async function loadLocationAndPlan({ query, lat, lon, label, animateGlobe = true
           zoomTarget: 2.45,
           durationMs: 1750,
           onArrive: () => {
-            els.globePhasePill.textContent = `Zoomed into ${aqData.airQuality.name} · AQI ${aqData.airQuality.aqi}`;
+            const curT = getUiText(state.languageCode);
+            els.globePhasePill.textContent = `${curT.zoomedInto} ${aqData.airQuality.name} · AQI ${aqData.airQuality.aqi}`;
             els.globeLocationDetail.classList.remove('hidden');
             els.globeLocationDetail.classList.add('arrived');
           }
@@ -543,12 +607,13 @@ async function loadLocationAndPlan({ query, lat, lon, label, animateGlobe = true
       }
     }
 
-    await refreshTailoredPlan(true);
+    await refreshTailoredPlan(resetSelection);
   } catch (err) {
     els.executiveSummary.textContent = `Could not load location data: ${err.message}`;
   } finally {
+    const curT = getUiText(state.languageCode);
     els.refreshPlanBtn.disabled = false;
-    els.refreshPlanBtn.textContent = 'Update Plan';
+    els.refreshPlanBtn.textContent = curT.updatePlanBtn;
   }
 }
 
@@ -574,14 +639,18 @@ async function refreshTailoredPlan(resetSelection = false) {
     state.selectedIds = new Set(data.selectedIds);
   }
 
+  if (data.airQuality && data.diurnal) {
+    renderAirQuality(data.airQuality, data.diurnal);
+  }
   renderBriefing(data);
   renderActionsList();
   recalculateSummaryClientSide();
 }
 
 async function handleGeneratePact() {
+  const t = getUiText(state.languageCode);
   els.generatePactBtn.disabled = true;
-  els.generatePactBtn.textContent = 'Generating...';
+  els.generatePactBtn.textContent = t.generatingBtn;
   try {
     const res = await fetch('/api/community-pact', {
       method: 'POST',
@@ -605,7 +674,7 @@ async function handleGeneratePact() {
 
     const aud = document.createElement('p');
     aud.className = 'muted-text';
-    aud.textContent = `For: ${pact.audience}`;
+    aud.textContent = `${t.pactForPrefix} ${pact.audience}`;
 
     const ul = document.createElement('ul');
     for (const pledge of pact.pledges || []) {
@@ -616,27 +685,27 @@ async function handleGeneratePact() {
 
     const imp = document.createElement('p');
     const impStrong = document.createElement('strong');
-    impStrong.textContent = 'Direct Community Impact: ';
+    impStrong.textContent = `${t.pactImpactPrefix} `;
     imp.append(impStrong, document.createTextNode(pact.estimatedImpact));
 
     const outreach = document.createElement('div');
     outreach.className = 'outreach-box';
     const msgLabel = document.createElement('strong');
-    msgLabel.textContent = 'Ready-to-share neighbor message: ';
+    msgLabel.textContent = `${t.pactMsgPrefix} `;
     const msgText = document.createElement('p');
     msgText.textContent = pact.outreachMessage;
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'btn btn-outline btn-sm';
-    copyBtn.textContent = 'Copy Message';
+    copyBtn.textContent = t.copyMsgBtn;
     copyBtn.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(pact.outreachMessage);
-        copyBtn.textContent = 'Copied!';
-        setTimeout(() => { copyBtn.textContent = 'Copy Message'; }, 1800);
+        copyBtn.textContent = t.copiedMsgBtn;
+        setTimeout(() => { copyBtn.textContent = t.copyMsgBtn; }, 1800);
       } catch {
-        copyBtn.textContent = 'Select & Copy Manually';
+        copyBtn.textContent = t.copyMsgBtn;
       }
     });
 
@@ -646,8 +715,9 @@ async function handleGeneratePact() {
   } catch (err) {
     els.pactOutput.textContent = `Error: ${err.message}`;
   } finally {
+    const curT = getUiText(state.languageCode);
     els.generatePactBtn.disabled = false;
-    els.generatePactBtn.textContent = 'Generate Pact';
+    els.generatePactBtn.textContent = curT.generatePactBtn;
   }
 }
 
@@ -738,6 +808,15 @@ function populateLanguageSelector() {
   els.languageSelect.value = state.languageCode;
 }
 
+function translateSelectOptions(selectEl, optionMap) {
+  if (!selectEl || !optionMap) return;
+  for (const opt of selectEl.options) {
+    if (optionMap[opt.value]) {
+      opt.textContent = optionMap[opt.value];
+    }
+  }
+}
+
 function applyLanguage(code, { refreshPlan = false } = {}) {
   const meta = getLanguageMeta(code);
   const t = getUiText(meta.code);
@@ -752,6 +831,8 @@ function applyLanguage(code, { refreshPlan = false } = {}) {
   els.assistantBtnLabel.textContent = t.aiAssistantBtn;
   if (document.body.classList.contains('orbital-mode')) {
     els.globePhasePill.textContent = t.orbitStatus;
+  } else if (state.airQuality) {
+    els.globePhasePill.textContent = `${t.zoomedInto} ${state.airQuality.name} · AQI ${state.airQuality.aqi}`;
   }
   els.globeOrbitQuickBtn.textContent = t.orbitBtn;
   els.globeResetBtn.textContent = t.resetOrbitBtn;
@@ -770,9 +851,50 @@ function applyLanguage(code, { refreshPlan = false } = {}) {
   els.detailInvLabel.textContent = t.inversionLabel;
   els.detailWinLabel.textContent = t.bestWindowLabel;
 
+  // Telemetry & Curve
+  els.wxLabel.textContent = t.wxLabel;
+  els.driversLabel.textContent = t.driversLabel;
+  els.curveEyebrow.textContent = t.curveEyebrow;
+  els.curveHeading.textContent = t.curveHeading;
+  els.bestAiringPrefix.textContent = t.bestAiringPrefix;
+  els.chartCaption.textContent = t.chartCaption;
+
+  // Profile form labels & dropdown options
+  els.profileEyebrow.textContent = t.profileEyebrow;
   els.profileHeading.textContent = t.profileHeading;
   els.refreshPlanBtn.textContent = t.updatePlanBtn;
+  els.householdSizeLabel.textContent = t.householdSizeLabel;
+  els.dwellingTypeLabel.textContent = t.dwellingTypeLabel;
+  els.hasChildrenLabel.textContent = t.hasChildrenLabel;
+  els.hasSeniorsLabel.textContent = t.hasSeniorsLabel;
+  els.commuteModeLabel.textContent = t.commuteModeLabel;
+  els.commuteKmLabelPrefix.textContent = t.commuteKmLabel;
+  els.commuteKmUnit.textContent = t.kmUnit;
+  els.heatingSourceLabel.textContent = t.heatingSourceLabel;
+  els.cookingFuelLabel.textContent = t.cookingFuelLabel;
+  els.moreHomeSummary.textContent = t.moreHomeSummary;
+  els.indoorCombustionLabel.textContent = t.indoorCombustionLabel;
+  els.windowSealLabel.textContent = t.windowSealLabel;
+  els.filtrationLabel.textContent = t.filtrationLabel;
+  els.budgetTierLabel.textContent = t.budgetTierLabel;
+
+  translateSelectOptions(els.dwellingType, t.dwellingOptions);
+  translateSelectOptions(els.commuteMode, t.commuteOptions);
+  translateSelectOptions(els.heatingSource, t.heatingOptions);
+  translateSelectOptions(els.cookingFuel, t.cookingOptions);
+  translateSelectOptions(els.windowSeal, t.sealOptions);
+  translateSelectOptions(els.filtration, t.filtrationOptions);
+  translateSelectOptions(els.budgetTier, t.budgetOptions);
+  translateSelectOptions(els.pactTypeSelect, t.pactOptions);
+
+  // Impact & Briefing
+  els.impactEyebrow.textContent = t.impactEyebrow;
   els.impactHeading.textContent = t.impactHeading;
+  els.choicesActiveSuffix.textContent = t.choicesActiveSuffix;
+  els.statIndoorLabel.textContent = t.statIndoorLabel;
+  els.statDoseLabel.textContent = t.statDoseLabel;
+  els.statCommunityLabel.textContent = t.statCommunityLabel;
+  els.statBlockLabel.textContent = t.statBlockLabel;
   els.briefingHeading.textContent = t.briefingHeading;
   els.ruralTipTitle.textContent = t.ruralTipTitle;
   els.ruralTipBody.textContent = t.ruralTipBody;
@@ -781,6 +903,9 @@ function applyLanguage(code, { refreshPlan = false } = {}) {
   els.tabIndoor.textContent = t.tabIndoor;
   els.tabAlternative.textContent = t.tabAlternative;
   els.tabCommunity.textContent = t.tabCommunity;
+  els.pactHeading.textContent = t.pactHeading;
+  els.pactSub.textContent = t.pactSub;
+  els.generatePactBtn.textContent = t.generatePactBtn;
 
   if (els.chatLog.children.length <= 1) {
     els.chatLog.replaceChildren();
@@ -789,7 +914,19 @@ function applyLanguage(code, { refreshPlan = false } = {}) {
 
   if (refreshPlan && state.airQuality) {
     state.previousInteractionId = null;
-    refreshTailoredPlan(false);
+    loadLocationAndPlan({
+      lat: state.airQuality.cityId === 'custom' ? state.airQuality.lat : undefined,
+      lon: state.airQuality.cityId === 'custom' ? state.airQuality.lon : undefined,
+      label: state.airQuality.name,
+      animateGlobe: false,
+      resetSelection: false
+    }).then(() => {
+      if (state.activeTab === 'community') {
+        handleGeneratePact();
+      } else {
+        els.pactOutput.replaceChildren();
+      }
+    });
   }
 }
 
@@ -934,10 +1071,11 @@ async function init() {
       });
     },
     onAnimationState: ({ phase, target }) => {
+      const t = getUiText(state.languageCode);
       if (phase === 'orbit') {
-        els.globePhasePill.textContent = 'Orbital Earth View · Drag to spin or search a city';
+        els.globePhasePill.textContent = t.orbitStatus;
       } else if (phase === 'spinning' && target) {
-        els.globePhasePill.textContent = `Spinning Earth to ${target.name}...`;
+        els.globePhasePill.textContent = `${t.spinningTo} ${target.name}...`;
       }
     }
   });

@@ -141,14 +141,14 @@
             <span class="metric-u">µg/m³</span>
           </div>
           <div class="metric-chip">
-            <span class="metric-k">Wind / Temp</span>
+            <span class="metric-k" id="wxLabel">Wind / Temp</span>
             <span class="metric-v" id="wxValue">--</span>
             <span class="metric-u" id="inversionBadge">Inversion: --</span>
           </div>
         </div>
 
         <div class="drivers-row">
-          <span class="drivers-label">Key winter smog drivers:</span>
+          <span class="drivers-label" id="driversLabel">Key winter smog drivers:</span>
           <div id="driversChips" class="chip-list"></div>
         </div>
       </div>
@@ -156,15 +156,15 @@
       <div class="card curve-card">
         <div class="curve-header">
           <div>
-            <span class="eyebrow">24-Hour Winter Boundary Layer</span>
-            <h3>Inversion Traps vs. Midday Clean Window</h3>
+            <span class="eyebrow" id="curveEyebrow">24-Hour Winter Boundary Layer</span>
+            <h3 id="curveHeading">Inversion Traps vs. Midday Clean Window</h3>
           </div>
           <div class="window-pill">
-            Best Airing &amp; Errands: <strong id="bestWindowLabel">13:00–16:00</strong>
+            <span id="bestAiringPrefix">Best Airing &amp; Errands:</span> <strong id="bestWindowLabel">13:00–16:00</strong>
           </div>
         </div>
         <div id="diurnalChartContainer" class="chart-box" aria-label="24-hour PM2.5 inversion chart"></div>
-        <p class="chart-caption">
+        <p class="chart-caption" id="chartCaption">
           Morning (06:00–10:30) and evening (18:00–23:00) cold-air lids trap street exhaust and stove smoke. Midday sun lifts the boundary layer for brief airing and errands.
         </p>
       </div>
@@ -176,7 +176,7 @@
       <aside class="card profile-panel" aria-label="Household and Lifestyle Profile">
         <div class="panel-head">
           <div>
-            <span class="eyebrow">Tailor to Your Home</span>
+            <span class="eyebrow" id="profileEyebrow">Tailor to Your Home</span>
             <h2 id="profileHeading">Family &amp; Lifestyle</h2>
           </div>
           <button id="refreshPlanBtn" type="button" class="btn btn-primary btn-sm">Update Plan</button>
@@ -185,11 +185,11 @@
         <form id="profileForm" class="profile-form">
           <div class="form-row two-col">
             <label>
-              <span>Household size</span>
+              <span id="householdSizeLabel">Household size</span>
               <input type="number" id="householdSize" min="1" max="12" value="4" />
             </label>
             <label>
-              <span>Dwelling type</span>
+              <span id="dwellingTypeLabel">Dwelling type</span>
               <select id="dwellingType">
                 <option value="apartment">Apartment / Flat</option>
                 <option value="house">Detached House</option>
@@ -201,16 +201,16 @@
           <div class="toggle-group">
             <label class="check-pill">
               <input type="checkbox" id="hasChildren" checked />
-              <span>Young children at home</span>
+              <span id="hasChildrenLabel">Young children at home</span>
             </label>
             <label class="check-pill">
               <input type="checkbox" id="hasSeniorsOrAsthma" checked />
-              <span>Seniors / asthma / sensitivity</span>
+              <span id="hasSeniorsLabel">Seniors / asthma / sensitivity</span>
             </label>
           </div>
 
           <label>
-            <span>Primary commute</span>
+            <span id="commuteModeLabel">Primary commute</span>
             <select id="commuteMode">
               <option value="petrol_car" selected>Petrol Car (Solo)</option>
               <option value="diesel_car">Diesel Car (Solo)</option>
@@ -222,12 +222,12 @@
           </label>
 
           <label>
-            <span>Daily commute (<strong id="kmReadout">18</strong> km/day)</span>
+            <span><span id="commuteKmLabelPrefix">Daily commute</span> (<strong id="kmReadout">18</strong> <span id="commuteKmUnit">km/day</span>)</span>
             <input type="range" id="commuteKmPerDay" min="0" max="80" step="2" value="18" />
           </label>
 
           <label>
-            <span>Winter heating source</span>
+            <span id="heatingSourceLabel">Winter heating source</span>
             <select id="heatingSource">
               <option value="gas_boiler" selected>Natural Gas Boiler / Radiator</option>
               <option value="wood_coal">Wood / Coal / Briquette Stove</option>
@@ -238,7 +238,7 @@
           </label>
 
           <label>
-            <span>Cooking fuel &amp; ventilation</span>
+            <span id="cookingFuelLabel">Cooking fuel &amp; ventilation</span>
             <select id="cookingFuel">
               <option value="gas_unvented" selected>Gas stove (no outdoor hood)</option>
               <option value="gas_hood">Gas stove (vented exhaust hood)</option>
@@ -248,15 +248,15 @@
           </label>
 
           <details class="more-profile-details">
-            <summary>More home &amp; filter options</summary>
+            <summary id="moreHomeSummary">More home &amp; filter options</summary>
             <div class="more-profile-body">
               <label class="check-pill">
                 <input type="checkbox" id="indoorCombustion" checked />
-                <span>Incense, candles, or coils used</span>
+                <span id="indoorCombustionLabel">Incense, candles, or coils used</span>
               </label>
 
               <label>
-                <span>Window &amp; door sealing</span>
+                <span id="windowSealLabel">Window &amp; door sealing</span>
                 <select id="windowSeal">
                   <option value="leaky">Drafty / older frames</option>
                   <option value="average" selected>Average winter seal</option>
@@ -265,7 +265,7 @@
               </label>
 
               <label>
-                <span>Indoor filtration</span>
+                <span id="filtrationLabel">Indoor filtration</span>
                 <select id="filtration">
                   <option value="none" selected>None yet</option>
                   <option value="corsi_rosenthal">DIY Corsi-Rosenthal Box</option>
@@ -275,7 +275,7 @@
               </label>
 
               <label>
-                <span>Budget comfort</span>
+                <span id="budgetTierLabel">Budget comfort</span>
                 <select id="budgetTier">
                   <option value="zero_cost">Zero-cost habits</option>
                   <option value="low_cost" selected>Low-cost DIY (&lt;$50)</option>
@@ -293,17 +293,17 @@
         <section class="card impact-dashboard" aria-label="Direct Impact of Your Choices">
           <div class="impact-head">
             <div>
-              <span class="eyebrow">Live Choice Simulator · Toggle Actions Below</span>
+              <span class="eyebrow" id="impactEyebrow">Live Choice Simulator · Toggle Actions Below</span>
               <h2 id="impactHeading">Direct Impact on Your Lungs &amp; Neighborhood</h2>
             </div>
             <div class="selected-counter">
-              <span id="selectedCountBadge">0</span> choices active
+              <span id="selectedCountBadge">0</span> <span id="choicesActiveSuffix">choices active</span>
             </div>
           </div>
 
           <div class="impact-cards">
             <div class="impact-stat personal">
-              <span class="stat-label">Estimated Indoor PM2.5</span>
+              <span class="stat-label" id="statIndoorLabel">Estimated Indoor PM2.5</span>
               <div class="stat-compare">
                 <span class="stat-before" id="indoorBefore">--</span>
                 <span class="arrow">→</span>
@@ -314,30 +314,30 @@
             </div>
 
             <div class="impact-stat personal">
-              <span class="stat-label">Daily Inhaled PM2.5 Dose</span>
+              <span class="stat-label" id="statDoseLabel">Daily Inhaled PM2.5 Dose</span>
               <div class="stat-compare">
                 <span class="stat-before" id="doseBefore">--</span>
                 <span class="arrow">→</span>
                 <span class="stat-after" id="doseAfter">--</span>
                 <span class="stat-unit">µg/day</span>
               </div>
-              <p class="stat-sub"><strong id="doseReductionPct">0%</strong> cleaner air breathed daily</p>
+              <p class="stat-sub" id="doseSubLine"><strong id="doseReductionPct">0%</strong> cleaner air breathed daily</p>
             </div>
 
             <div class="impact-stat community">
-              <span class="stat-label">Direct Pollution Kept Out</span>
+              <span class="stat-label" id="statCommunityLabel">Direct Pollution Kept Out</span>
               <div class="stat-big">
                 <span id="pm25AvoidedWeek">0</span> <small>g PM2.5/wk</small>
               </div>
-              <p class="stat-sub">+ <strong id="noxAvoidedWeek">0</strong> g smog-forming NOₓ avoided/wk</p>
+              <p class="stat-sub" id="noxSubLine">+ <strong id="noxAvoidedWeek">0</strong> g smog-forming NOₓ avoided/wk</p>
             </div>
 
             <div class="impact-stat community">
-              <span class="stat-label">Climate &amp; 50-Home Block Effect</span>
+              <span class="stat-label" id="statBlockLabel">Climate &amp; 50-Home Block Effect</span>
               <div class="stat-big">
                 <span id="co2SavedMonth">0</span> <small>kg CO₂e/mo</small>
               </div>
-              <p class="stat-sub">50 homes = <strong id="blockPm25Kg">0</strong> kg soot prevented/mo</p>
+              <p class="stat-sub" id="blockSubLine">50 homes = <strong id="blockPm25Kg">0</strong> kg soot prevented/mo</p>
             </div>
           </div>
         </section>
@@ -374,8 +374,8 @@
           <div id="communityPanel" class="community-panel hidden">
             <div class="community-controls">
               <div>
-                <h3>Generate a Shareable Neighborhood / School Action Pact</h3>
-                <p class="muted-text">Turn household choices into coordinated local relief during stagnant winter inversions.</p>
+                <h3 id="pactHeading">Generate a Shareable Neighborhood / School Action Pact</h3>
+                <p id="pactSub" class="muted-text">Turn household choices into coordinated local relief during stagnant winter inversions.</p>
               </div>
               <div class="pact-actions">
                 <select id="pactTypeSelect" class="select-input">
