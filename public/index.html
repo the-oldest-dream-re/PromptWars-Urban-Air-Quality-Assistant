@@ -8,8 +8,9 @@
 </head>
 <body class="orbital-mode dark-theme">
   <!-- FULL-VIEWPORT STARRY SPACE + GLOBE STAGE -->
-  <section class="space-hero" aria-label="Interactive Earth Smog Explorer">
+  <section id="spaceHero" class="space-hero" aria-label="Interactive Earth Smog Explorer">
     <canvas id="earthGlobeCanvas" aria-label="Interactive 3D Earth Globe showing winter smog locations"></canvas>
+    <canvas id="cityMapCanvas" class="city-map-canvas" aria-label="Interactive City Street Map"></canvas>
 
     <!-- TOP FLOATING BAR: SEARCH BAR ON TOP OF GLOBE + AI ASSISTANT BESIDE IT -->
     <header class="floating-command-bar">
@@ -100,6 +101,7 @@
     <div class="globe-hud-bottom">
       <span id="globePhasePill" class="globe-phase-pill">Orbital Earth View · Drag to spin or click a city pin</span>
       <div class="globe-controls">
+        <button id="viewSwitchBtn" type="button" class="globe-ctrl-btn globe-reset-btn hidden" title="Switch between City Map and 3D Earth Globe">🌍 3D Globe</button>
         <button id="globeZoomInBtn" type="button" class="globe-ctrl-btn" title="Zoom in">+</button>
         <button id="globeZoomOutBtn" type="button" class="globe-ctrl-btn" title="Zoom out">−</button>
         <button id="globeOrbitQuickBtn" type="button" class="globe-ctrl-btn globe-reset-btn">Orbit</button>

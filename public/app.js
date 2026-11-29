@@ -1,4 +1,5 @@
 import { EarthGlobe } from '/globe.js';
+import { CityMap } from '/city-map.js';
 import { INDIAN_LANGUAGES, getLanguageMeta, getUiText } from '/i18n.js';
 
 const state = {
@@ -16,11 +17,16 @@ const state = {
   languageCode: localStorage.getItem('clearhearth_lang') || 'en',
   theme: localStorage.getItem('clearhearth_theme') || 'dark',
   globe: null,
+  cityMap: null,
+  mapActive: false,
   presets: []
 };
 
 const els = {
+  spaceHero: document.getElementById('spaceHero'),
   earthGlobeCanvas: document.getElementById('earthGlobeCanvas'),
+  cityMapCanvas: document.getElementById('cityMapCanvas'),
+  viewSwitchBtn: document.getElementById('viewSwitchBtn'),
   globePhasePill: document.getElementById('globePhasePill'),
   globeZoomInBtn: document.getElementById('globeZoomInBtn'),
   globeZoomOutBtn: document.getElementById('globeZoomOutBtn'),
@@ -536,19 +542,38 @@ function renderActionsList() {
   }
 }
 
+function setMapActive(active, aq = null) {
+  state.mapActive = Boolean(active);
+  els.spaceHero.classList.toggle('map-active', state.mapActive);
+  if (state.cityMap) {
+    if (state.mapActive && aq) {
+      state.cityMap.showCity(aq, { startZoom: 9.6, endZoom: 12.4, durationMs: 950 });
+    } else {
+      state.cityMap.setActive(state.mapActive);
+    }
+  }
+  if (els.viewSwitchBtn) {
+    els.viewSwitchBtn.classList.toggle('hidden', document.body.classList.contains('orbital-mode'));
+    els.viewSwitchBtn.textContent = state.mapActive ? '🌍 3D Globe' : '🗺️ City Map';
+  }
+}
+
 function enterLocationMode() {
   document.body.classList.remove('orbital-mode');
   document.body.classList.add('location-mode');
   els.detailsDashboard.classList.remove('hidden');
+  els.viewSwitchBtn?.classList.remove('hidden');
 }
 
 function enterOrbitalMode() {
   const t = getUiText(state.languageCode);
+  setMapActive(false);
   document.body.classList.remove('location-mode');
   document.body.classList.add('orbital-mode');
   els.detailsDashboard.classList.add('hidden');
   els.globeLocationDetail.classList.add('hidden');
   els.globeLocationDetail.classList.remove('arrived');
+  els.viewSwitchBtn?.classList.add('hidden');
   els.globePhasePill.textContent = t.orbitStatus;
   if (state.globe) {
     state.globe.resetOrbit();
@@ -560,6 +585,7 @@ async function loadLocationAndPlan({ query, lat, lon, label, animateGlobe = true
   els.refreshPlanBtn.disabled = true;
   els.refreshPlanBtn.textContent = t.updatingBtn;
   if (animateGlobe) {
+    setMapActive(false);
     enterLocationMode();
     if (els.globePhasePill) {
       els.globePhasePill.textContent = `${t.spinningTo} ${label || query || ''}`.trim();
@@ -595,13 +621,17 @@ async function loadLocationAndPlan({ query, lat, lon, label, animateGlobe = true
 
       if (animateGlobe) {
         state.globe.focusLocation(aqData.airQuality, {
-          zoomTarget: 2.45,
-          durationMs: 1750,
+          zoomTarget: 3.1,
+          durationMs: 1500,
           onArrive: () => {
             const curT = getUiText(state.languageCode);
             els.globePhasePill.textContent = `${curT.zoomedInto} ${aqData.airQuality.name} · AQI ${aqData.airQuality.aqi}`;
-            els.globeLocationDetail.classList.remove('hidden');
-            els.globeLocationDetail.classList.add('arrived');
+            // Smooth crossfade from zoomed-in 3D Earth Globe to the actual interactive city street map
+            setTimeout(() => {
+              setMapActive(true, aqData.airQuality);
+              els.globeLocationDetail.classList.remove('hidden');
+              els.globeLocationDetail.classList.add('arrived');
+            }, 180);
           }
         });
       }
@@ -947,6 +977,9 @@ function applyTheme(theme) {
     els.themeToggleBtn.textContent = isDark ? '☀️' : '🌙';
     els.themeToggleBtn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
   }
+  if (state.cityMap) {
+    state.cityMap.setTheme(state.theme);
+  }
   if (state.diurnal) {
     renderDiurnalSvg(state.diurnal);
   }
@@ -984,12 +1017,22 @@ function setupEventListeners() {
     handleCitySearch(els.heroSearchInput.value);
   });
 
+  els.viewSwitchBtn.addEventListener('click', () => {
+    if (state.mapActive) {
+      setMapActive(false);
+    } else if (state.airQuality) {
+      setMapActive(true, state.airQuality);
+    }
+  });
+
   els.globeZoomInBtn.addEventListener('click', () => {
-    if (state.globe) state.globe.setZoom(state.globe.zoom * 1.28);
+    if (state.mapActive && state.cityMap) state.cityMap.zoomBy(0.9);
+    else if (state.globe) state.globe.setZoom(state.globe.zoom * 1.28);
   });
 
   els.globeZoomOutBtn.addEventListener('click', () => {
-    if (state.globe) state.globe.setZoom(state.globe.zoom / 1.28);
+    if (state.mapActive && state.cityMap) state.cityMap.zoomBy(-0.9);
+    else if (state.globe) state.globe.setZoom(state.globe.zoom / 1.28);
   });
 
   els.globeResetBtn.addEventListener('click', enterOrbitalMode);
@@ -1047,6 +1090,7 @@ function setupEventListeners() {
 }
 
 async function init() {
+  state.cityMap = new CityMap(els.cityMapCanvas, { theme: state.theme });
   state.globe = new EarthGlobe(els.earthGlobeCanvas, {
     onMarkerSelect: (marker) => {
       if (marker.id) {
