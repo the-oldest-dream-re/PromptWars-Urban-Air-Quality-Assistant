@@ -1,6 +1,7 @@
 import { EarthGlobe } from '/globe.js';
 import { CityMap } from '/city-map.js';
 import { INDIAN_LANGUAGES, getLanguageMeta, getUiText } from '/i18n.js';
+import { BrowserNeuralAgent } from '/browser-ai.js';
 
 const state = {
   cityId: 'delhi',
@@ -13,10 +14,13 @@ const state = {
   activeTab: 'routine',
   previousInteractionId: null,
   conversationId: `conv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+  chatHistory: [],
   serverGeminiConfigured: false,
   agentConfigured: false,
   agentProviderName: 'ClearHearth Tool Agent',
   userLlmKey: sessionStorage.getItem('clearhearth_llm_key') || '',
+  browserAi: null,
+  browserAiLabel: '',
   enableSearch: true,
   languageCode: localStorage.getItem('clearhearth_lang') || 'en',
   theme: localStorage.getItem('clearhearth_theme') || 'dark',
@@ -918,16 +922,79 @@ function appendChatMessage(role, text, citations = []) {
   return bubble;
 }
 
+function renderStreamingState(bubble, { toolTrace = [], text = '', statusNote = '' }) {
+  bubble.replaceChildren();
+  if (Array.isArray(toolTrace) && toolTrace.length > 0) {
+    const traceRow = document.createElement('div');
+    traceRow.className = 'agent-tool-trace';
+    for (const stepText of toolTrace) {
+      const pill = document.createElement('span');
+      pill.className = 'agent-trace-pill';
+      pill.textContent = `✦ ${stepText}`;
+      traceRow.appendChild(pill);
+    }
+    bubble.appendChild(traceRow);
+  }
+  const body = document.createElement('div');
+  body.className = 'chat-rich-body';
+  if (text) {
+    renderMarkdownInto(body, text);
+  } else {
+    const p = document.createElement('p');
+    p.textContent = statusNote || 'AI Agent thinking & running live tools...';
+    body.appendChild(p);
+  }
+  bubble.appendChild(body);
+  els.chatLog.scrollTop = els.chatLog.scrollHeight;
+}
+
+async function consumeChatSse(res, handlers) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let currentEvent = 'message';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() ?? '';
+
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        currentEvent = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        const jsonStr = line.slice(5).trim();
+        if (!jsonStr) continue;
+        try {
+          const payload = JSON.parse(jsonStr);
+          handlers[currentEvent]?.(payload);
+        } catch {
+          // Ignore malformed heartbeat
+        }
+      } else if (line.trim() === '') {
+        currentEvent = 'message';
+      }
+    }
+  }
+}
+
 async function sendChatQuestion(question) {
   const trimmed = question.trim();
   if (!trimmed) return;
   appendChatMessage('user', trimmed);
   els.chatInput.value = '';
   els.chatSubmitBtn.disabled = true;
-  const thinkingBubble = appendChatMessage('assistant', 'AI Agent thinking & checking live tools...');
+
+  let liveTrace = [];
+  let streamedText = '';
+  let finalData = null;
+
+  const thinkingBubble = appendChatMessage('assistant', 'AI Agent running real-time tools...');
 
   try {
-    const res = await fetch('/api/chat', {
+    const res = await fetch('/api/chat/stream', {
       method: 'POST',
       headers: apiHeaders(),
       body: JSON.stringify({
@@ -940,23 +1007,98 @@ async function sendChatQuestion(question) {
         enableSearch: state.enableSearch
       })
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Advisor error');
 
-    if (data.interactionId) {
-      state.previousInteractionId = data.interactionId;
+    if (!res.ok || !res.body) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || 'Advisor error');
     }
-    if (data.conversationId) {
-      state.conversationId = data.conversationId;
+
+    await consumeChatSse(res, {
+      trace: (ev) => {
+        liveTrace = Array.isArray(ev.toolTrace) ? ev.toolTrace : [...liveTrace, ev.step].filter(Boolean);
+        renderStreamingState(thinkingBubble, {
+          toolTrace: liveTrace,
+          text: streamedText,
+          statusNote: 'Synthesizing real-time response...'
+        });
+      },
+      delta: (ev) => {
+        if (ev?.text) {
+          streamedText += ev.text;
+          renderStreamingState(thinkingBubble, {
+            toolTrace: liveTrace,
+            text: streamedText
+          });
+        }
+      },
+      done: (ev) => {
+        finalData = ev;
+      },
+      error: (ev) => {
+        throw new Error(ev?.error || 'Stream interrupted');
+      }
+    });
+
+    if (!finalData) {
+      throw new Error('Empty response from advisor');
     }
-    updateModeBadge(data.mode, data.provider);
+
+    if (finalData.interactionId) {
+      state.previousInteractionId = finalData.interactionId;
+    }
+    if (finalData.conversationId) {
+      state.conversationId = finalData.conversationId;
+    }
+
+    let finalAnswer = finalData.answer;
+    let activeProvider = finalData.provider;
+    let activeMode = finalData.mode;
+
+    // If server had no external LLM key, stream real-time generative tokens via On-Device Browser Neural AI when ready
+    if (finalData.needsClientLlm && state.browserAi) {
+      if (!state.browserAi.isReady()) {
+        state.browserAi.warmup();
+      } else {
+        try {
+          let neuralText = '';
+          const neuralRes = await state.browserAi.streamAnswer({
+            question: trimmed,
+            toolFactsSummary: finalData.toolFactsSummary || finalData.answer,
+            history: state.chatHistory,
+            language: getLanguageMeta(state.languageCode),
+            onDelta: (chunk) => {
+              neuralText += chunk;
+              renderStreamingState(thinkingBubble, {
+                toolTrace: finalData.toolTrace || liveTrace,
+                text: neuralText
+              });
+            }
+          });
+          if (neuralRes?.text) {
+            finalAnswer = neuralRes.text;
+            activeProvider = neuralRes.provider;
+            activeMode = 'ai_agent_llm';
+          }
+        } catch {
+          // Keep live tool-agent answer smoothly
+        }
+      }
+    }
+
+    state.chatHistory.push({ role: 'user', content: trimmed });
+    state.chatHistory.push({ role: 'assistant', content: finalAnswer });
+    if (state.chatHistory.length > 12) {
+      state.chatHistory = state.chatHistory.slice(-12);
+    }
+
+    updateModeBadge(activeMode, activeProvider);
 
     renderAssistantPayload(thinkingBubble, {
-      answer: data.answer,
-      citations: data.citations || [],
-      toolTrace: data.toolTrace || [],
-      focusLocation: data.focusLocation || null,
-      aiWarning: data.aiWarning || null
+      answer: finalAnswer,
+      citations: finalData.citations || [],
+      toolTrace: finalData.toolTrace || liveTrace,
+      focusLocation: finalData.focusLocation || null,
+      aiWarning: finalData.aiWarning || null
     });
   } catch (err) {
     thinkingBubble.textContent = `Could not reach advisor: ${err.message}`;
@@ -1104,6 +1246,9 @@ function setAssistantOpen(open) {
   els.toggleAssistantBtn.setAttribute('aria-expanded', String(open));
   if (open) {
     els.chatInput.focus();
+    if (state.browserAi && !state.agentConfigured && !state.userLlmKey) {
+      state.browserAi.warmup();
+    }
   }
 }
 
@@ -1220,6 +1365,7 @@ function setupEventListeners() {
 
   els.resetChatBtn.addEventListener('click', () => {
     state.previousInteractionId = null;
+    state.chatHistory = [];
     state.conversationId = `conv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     els.chatLog.replaceChildren();
     appendChatMessage(
@@ -1261,6 +1407,20 @@ function setupEventListeners() {
 }
 
 async function init() {
+  state.browserAi = new BrowserNeuralAgent({
+    onStatus: (status) => {
+      if (state.agentConfigured || state.userLlmKey) return;
+      if (status.state === 'loading') {
+        state.browserAiLabel = status.label || 'Warming Neural AI...';
+        updateModeBadge('ai_agent_tools', state.browserAiLabel);
+      } else if (status.state === 'ready') {
+        state.browserAiLabel = status.label || 'On-Device Neural AI';
+        updateModeBadge('ai_agent_llm', state.browserAiLabel);
+      }
+    }
+  });
+  state.browserAi.checkNativeNano();
+
   state.cityMap = new CityMap(els.cityMapCanvas, { theme: state.theme });
   state.globe = new EarthGlobe(els.earthGlobeCanvas, {
     onMarkerSelect: (marker) => {

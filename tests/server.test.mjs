@@ -20,6 +20,9 @@ function invokeRoute(method, url, bodyObj = null) {
         this.statusCode = code;
         this.headers = headers || {};
       },
+      write(data) {
+        if (data) chunks.push(Buffer.isBuffer(data) ? data : Buffer.from(String(data)));
+      },
       end(data) {
         if (data) chunks.push(Buffer.isBuffer(data) ? data : Buffer.from(String(data)));
         const text = Buffer.concat(chunks).toString('utf8');
@@ -179,4 +182,25 @@ test('HTTP route handler serves UI and API endpoints cleanly', async () => {
     })
   ).json();
   assert.match(taChat.answer, /[\u0B80-\u0BFF]/);
+
+  // Streaming SSE endpoint & browser neural AI assets
+  const streamRes = await invokeRoute('POST', '/api/chat/stream', {
+    message: 'Compare Milan and Delhi air quality',
+    profile: { cityId: 'delhi', cityName: 'New Delhi (NCR)' },
+    airQuality: aqData.airQuality,
+    allowExternalTools: false
+  });
+  assert.equal(streamRes.status, 200);
+  assert.match(streamRes.headers['Content-Type'], /text\/event-stream/);
+  assert.match(streamRes.text, /event: trace/);
+  assert.match(streamRes.text, /event: done/);
+  assert.match(streamRes.text, /needsClientLlm/);
+
+  const browserAiRes = await invokeRoute('GET', '/browser-ai.js');
+  assert.equal(browserAiRes.status, 200);
+  assert.match(browserAiRes.text, /BrowserNeuralAgent/);
+
+  const workerRes = await invokeRoute('GET', '/llm-worker.js');
+  assert.equal(workerRes.status, 200);
+  assert.match(workerRes.text, /Qwen2\.5-0\.5B-Instruct/);
 });

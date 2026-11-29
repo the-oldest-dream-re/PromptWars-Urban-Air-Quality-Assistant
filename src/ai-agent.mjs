@@ -472,6 +472,13 @@ export async function searchKnowledgeBase({ query, languageCode = 'en', allowExt
   return { query, findings, citations };
 }
 
+function recordTrace(ctx, stepText) {
+  ctx.toolTrace.push(stepText);
+  if (typeof ctx.onTrace === 'function') {
+    ctx.onTrace(stepText, [...ctx.toolTrace]);
+  }
+}
+
 /**
  * Execute an agent tool and record trace/citations/map-focus metadata in `ctx`.
  */
@@ -484,7 +491,7 @@ export async function executeAgentTool(name, rawArgs, ctx) {
     const aq = await getAirQualityForLocation({ query: location, preferLive: allowLive });
     const diurnal = buildDiurnalSchedule(aq);
     const baseline = computeBaselineMetrics(normalizeProfile({ ...ctx.profile, cityName: aq.name }), aq);
-    ctx.toolTrace.push(`Checked air quality: ${aq.name} (AQI ${aq.aqi})`);
+    recordTrace(ctx, `Checked air quality: ${aq.name} (AQI ${aq.aqi})`);
     ctx.focusLocation = {
       name: aq.name,
       country: aq.country || '',
@@ -525,7 +532,7 @@ export async function executeAgentTool(name, rawArgs, ctx) {
     ]);
     const diA = buildDiurnalSchedule(aqA);
     const diB = buildDiurnalSchedule(aqB);
-    ctx.toolTrace.push(`Compared AQI: ${aqA.name} (${aqA.aqi}) vs ${aqB.name} (${aqB.aqi})`);
+    recordTrace(ctx, `Compared AQI: ${aqA.name} (${aqA.aqi}) vs ${aqB.name} (${aqB.aqi})`);
     const cleaner = aqA.aqi <= aqB.aqi ? aqA.name : aqB.name;
     return {
       cleanerCity: cleaner,
@@ -578,7 +585,7 @@ export async function executeAgentTool(name, rawArgs, ctx) {
     const catalog = generateActionCatalog(nextProfile, targetAq);
     const recommendedIds = catalog.actions.filter((a) => a.recommended).map((a) => a.id);
     const actionPlan = summarizeSelectedImpact(after, catalog.actions, recommendedIds);
-    ctx.toolTrace.push(`Simulated household impact in ${targetAq.name}`);
+    recordTrace(ctx, `Simulated household impact in ${targetAq.name}`);
     return {
       city: targetAq.name,
       outdoorAqi: targetAq.aqi,
@@ -610,7 +617,7 @@ export async function executeAgentTool(name, rawArgs, ctx) {
       languageCode: lang,
       allowExternalTools: allowLive
     });
-    ctx.toolTrace.push(`Searched knowledge: "${query}"`);
+    recordTrace(ctx, `Searched knowledge: "${query}"`);
     for (const cit of res.citations) {
       if (!ctx.citations.some((c) => c.url === cit.url)) {
         ctx.citations.push(cit);
@@ -640,8 +647,57 @@ function buildSystemInstruction(ctx) {
   ].join('\n');
 }
 
+async function consumeSseResponse(url, options, timeoutMs, onJsonChunk) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      let errMsg = `HTTP ${res.status}`;
+      try {
+        const parsed = JSON.parse(errText);
+        errMsg = parsed?.error?.message || parsed?.error || errMsg;
+      } catch {
+        if (errText) errMsg = errText.slice(0, 180);
+      }
+      throw new Error(errMsg);
+    }
+
+    if (!res.body) {
+      throw new Error('Streaming body unavailable');
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const dataStr = line.slice(5).trim();
+        if (!dataStr || dataStr === '[DONE]') continue;
+        try {
+          onJsonChunk(JSON.parse(dataStr));
+        } catch {
+          // Ignore malformed partial heartbeat frames
+        }
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Gemini Function-Calling Agent Loop (`v1beta/models/{model}:generateContent`).
+ * Gemini Function-Calling Agent Loop with real-time token streaming (`:streamGenerateContent?alt=sse`).
  */
 async function runGeminiToolAgent(provider, ctx) {
   if (provider.model === 'gemini-4-hydrogen') {
@@ -656,7 +712,10 @@ async function runGeminiToolAgent(provider, ctx) {
       language: ctx.language,
       enableSearch: ctx.enableSearch !== false
     });
-    ctx.toolTrace.push('Reasoned with Gemini 4 Hydrogen');
+    recordTrace(ctx, 'Reasoned with Gemini 4 Hydrogen');
+    if (typeof ctx.onDelta === 'function' && reply.answer) {
+      ctx.onDelta(reply.answer);
+    }
     return reply;
   }
 
@@ -670,36 +729,55 @@ async function runGeminiToolAgent(provider, ctx) {
   }
   contents.push({ role: 'user', parts: [{ text: ctx.question }] });
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(provider.model)}:generateContent`;
+  const useStreaming = typeof ctx.onDelta === 'function';
+  const endpoint = useStreaming
+    ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(provider.model)}:streamGenerateContent?alt=sse`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(provider.model)}:generateContent`;
 
   for (let step = 0; step < MAX_TOOL_STEPS; step++) {
-    const payload = await fetchJson(
-      endpoint,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': provider.apiKey
-        },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: systemInstruction }] },
-          contents,
-          tools: [{ functionDeclarations: AGENT_TOOL_DECLARATIONS }]
-        })
+    const reqBody = JSON.stringify({
+      system_instruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      tools: [{ functionDeclarations: AGENT_TOOL_DECLARATIONS }]
+    });
+    const reqOpts = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': provider.apiKey
       },
-      LLM_TIMEOUT_MS
-    );
+      body: reqBody
+    };
 
-    const candidate = payload?.candidates?.[0];
-    const parts = candidate?.content?.parts || [];
-    const fnCalls = parts.filter((p) => p.functionCall);
+    let parts = [];
+    let streamedText = '';
+    const fnCalls = [];
+
+    if (useStreaming) {
+      await consumeSseResponse(endpoint, reqOpts, LLM_TIMEOUT_MS, (chunk) => {
+        const chunkParts = chunk?.candidates?.[0]?.content?.parts || [];
+        for (const p of chunkParts) {
+          if (typeof p.text === 'string' && p.text.length > 0) {
+            streamedText += p.text;
+            ctx.onDelta(p.text);
+          }
+          if (p.functionCall) {
+            fnCalls.push(p);
+          }
+          parts.push(p);
+        }
+      });
+    } else {
+      const payload = await fetchJson(endpoint, reqOpts, LLM_TIMEOUT_MS);
+      parts = payload?.candidates?.[0]?.content?.parts || [];
+      for (const p of parts) {
+        if (typeof p.text === 'string') streamedText += p.text;
+        if (p.functionCall) fnCalls.push(p);
+      }
+    }
 
     if (fnCalls.length === 0) {
-      const answerText = parts
-        .filter((p) => typeof p.text === 'string')
-        .map((p) => p.text)
-        .join('\n')
-        .trim();
+      const answerText = streamedText.trim();
       if (!answerText) {
         throw new Error('Gemini returned empty response');
       }
@@ -729,7 +807,7 @@ async function runGeminiToolAgent(provider, ctx) {
 }
 
 /**
- * OpenAI-compatible Tool-Calling Agent Loop (Groq, OpenRouter, OpenAI, Ollama, Custom).
+ * OpenAI-compatible Tool-Calling Agent Loop (Groq, OpenRouter, OpenAI, Ollama, Custom) with SSE streaming.
  */
 async function runOpenAICompatibleAgent(provider, ctx) {
   const systemInstruction = buildSystemInstruction(ctx);
@@ -750,19 +828,82 @@ async function runOpenAICompatibleAgent(provider, ctx) {
   if (provider.apiKey && provider.apiKey !== 'ollama') {
     headers.Authorization = `Bearer ${provider.apiKey}`;
   }
-  if (provider.kind === 'ollama') {
-    // Support Ollama native /v1/chat/completions
-  }
 
   const endpoint = `${provider.baseUrl}/chat/completions`;
+  const useStreaming = typeof ctx.onDelta === 'function';
 
   for (let step = 0; step < MAX_TOOL_STEPS; step++) {
     const body = {
       model: provider.model,
       messages,
       tools,
-      temperature: 0.4
+      temperature: 0.4,
+      ...(useStreaming ? { stream: true } : {})
     };
+
+    if (useStreaming) {
+      let contentText = '';
+      const toolCallMap = new Map();
+
+      await consumeSseResponse(
+        endpoint,
+        { method: 'POST', headers, body: JSON.stringify(body) },
+        LLM_TIMEOUT_MS,
+        (chunk) => {
+          const delta = chunk?.choices?.[0]?.delta;
+          if (!delta) return;
+          if (typeof delta.content === 'string' && delta.content.length > 0) {
+            contentText += delta.content;
+            ctx.onDelta(delta.content);
+          }
+          if (Array.isArray(delta.tool_calls)) {
+            for (const tc of delta.tool_calls) {
+              const idx = tc.index ?? 0;
+              if (!toolCallMap.has(idx)) {
+                toolCallMap.set(idx, {
+                  id: tc.id || `call_${idx}`,
+                  type: 'function',
+                  function: { name: '', arguments: '' }
+                });
+              }
+              const acc = toolCallMap.get(idx);
+              if (tc.id) acc.id = tc.id;
+              if (tc.function?.name) acc.function.name += tc.function.name;
+              if (tc.function?.arguments) acc.function.arguments += tc.function.arguments;
+            }
+          }
+        }
+      );
+
+      const toolCalls = Array.from(toolCallMap.values());
+      if (toolCalls.length === 0) {
+        const answerText = contentText.trim();
+        if (!answerText) throw new Error(`${provider.providerName} returned empty text`);
+        return {
+          answer: answerText,
+          citations: ctx.citations,
+          model: provider.model
+        };
+      }
+
+      messages.push({ role: 'assistant', content: contentText || null, tool_calls: toolCalls });
+      for (const tc of toolCalls) {
+        const fnName = tc.function?.name;
+        let parsedArgs = {};
+        try {
+          parsedArgs = tc.function?.arguments ? JSON.parse(tc.function.arguments) : {};
+        } catch {
+          parsedArgs = {};
+        }
+        const result = await executeAgentTool(fnName, parsedArgs, ctx);
+        messages.push({
+          role: 'tool',
+          tool_call_id: tc.id,
+          content: JSON.stringify(result)
+        });
+      }
+      continue;
+    }
 
     const data = await fetchJson(
       endpoint,
@@ -876,7 +1017,7 @@ async function runAutonomousToolAgent(ctx) {
 
   // 1. Greeting / agent capabilities
   if (/^(hi|hello|hey|namaste|namaskar|hola|vanakkam|sat sri akal|who are you|what can you do|help)\b/i.test(q) && q.length < 55) {
-    ctx.toolTrace.push('Checked active location context');
+    recordTrace(ctx, 'Checked active location context');
     return {
       answer:
         `**Hello! I am the ClearHearth AI Agent.**\n\n` +
@@ -1012,7 +1153,7 @@ async function runAutonomousToolAgent(ctx) {
   }
 
   // 8. Final helpful fallback when completely offline and topic wasn't in local glossary
-  ctx.toolTrace.push(`Evaluated household profile in ${ctx.profile.cityName}`);
+  recordTrace(ctx, `Evaluated household profile in ${ctx.profile.cityName}`);
   if (langCode !== 'en') {
     const localized = localizeOfflineChat(qRaw, ctx.profile, ctx.airQuality, ctx.diurnal, ctx.baseline, langCode);
     return { ...localized, model: 'clearhearth-tool-agent' };
@@ -1028,10 +1169,20 @@ async function runAutonomousToolAgent(ctx) {
   };
 }
 
+function buildToolFactsSummary(ctx, agentReply) {
+  return [
+    `Active Location: ${ctx.profile.cityName}, AQI ${ctx.airQuality.aqi}, PM2.5 ${ctx.airQuality.pm25} µg/m³, PM10 ${ctx.airQuality.pm10} µg/m³, NO2 ${ctx.airQuality.no2} µg/m³, Wind ${ctx.airQuality.windKmh} km/h, Temp ${ctx.airQuality.tempC}°C, Inversion ${ctx.airQuality.inversionStrength}, Cleanest Window ${ctx.diurnal.bestWindow.label}.`,
+    `Household Profile: ${ctx.profile.householdSize} people, children=${ctx.profile.hasChildren}, seniors/asthma=${ctx.profile.hasSeniorsOrAsthma}, indoor PM2.5 ~${ctx.baseline.indoorPm25} µg/m³, filtration=${ctx.profile.filtration}, cooking=${ctx.profile.cookingFuel}, heating=${ctx.profile.heatingSource}.`,
+    agentReply?.answer ? `Live Tool Findings:\n${agentReply.answer}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 /**
- * Main entry point for `/api/chat`.
- * Executes an LLM tool-calling agent when a provider is configured, or falls back cleanly
- * to the Autonomous Tool-Routing Knowledge Agent so every user question receives tool-backed answers.
+ * Main entry point for `/api/chat` and `/api/chat/stream`.
+ * Executes a streaming LLM tool-calling agent when a provider is configured, or falls back cleanly
+ * to the Autonomous Tool-Routing Knowledge Agent (with structured facts for optional in-browser neural AI).
  */
 export async function runAirQualityAgent({
   apiKey = '',
@@ -1044,7 +1195,9 @@ export async function runAirQualityAgent({
   language = null,
   enableSearch = true,
   allowExternalTools = true,
-  useLlm = true
+  useLlm = true,
+  onTrace = null,
+  onDelta = null
 }) {
   const normProfile = normalizeProfile(profile);
   const resolvedAq = airQuality || (await getAirQualityForLocation({ cityId: normProfile.cityId, query: normProfile.cityName, preferLive: allowExternalTools }));
@@ -1065,7 +1218,9 @@ export async function runAirQualityAgent({
     history: session.data.messages,
     toolTrace: [],
     citations: [],
-    focusLocation: null
+    focusLocation: null,
+    onTrace,
+    onDelta
   };
 
   let provider = null;
@@ -1097,7 +1252,8 @@ export async function runAirQualityAgent({
         toolTrace: ctx.toolTrace,
         focusLocation: ctx.focusLocation,
         conversationId: session.id,
-        interactionId: llmReply.interactionId || previousInteractionId || session.id
+        interactionId: llmReply.interactionId || previousInteractionId || session.id,
+        needsClientLlm: false
       };
     } catch (err) {
       aiWarning = `${provider.providerName} error (${err.message}); answered with ClearHearth Tool Agent.`;
@@ -1117,6 +1273,8 @@ export async function runAirQualityAgent({
     toolTrace: ctx.toolTrace,
     focusLocation: ctx.focusLocation,
     conversationId: session.id,
-    interactionId: session.id
+    interactionId: session.id,
+    needsClientLlm: true,
+    toolFactsSummary: buildToolFactsSummary(ctx, agentReply)
   };
 }

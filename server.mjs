@@ -331,6 +331,57 @@ export async function handleRequest(req, res) {
       return;
     }
 
+    if (req.method === 'POST' && pathname === '/api/chat/stream') {
+      const body = await readJsonBody(req);
+      const message = typeof body.message === 'string' ? body.message.trim() : '';
+      if (!message) {
+        sendJson(res, 400, { error: 'Message is required' });
+        return;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no'
+      });
+
+      const writeEvent = (event, payload) => {
+        const chunk = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+        if (typeof res.write === 'function') {
+          res.write(chunk);
+        }
+      };
+
+      let streamedAnyDelta = false;
+      try {
+        const reply = await runAirQualityAgent({
+          apiKey: resolveUserLlmKey(req),
+          userProvider: req.headers['x-user-llm-provider'] || body.provider || 'auto',
+          message,
+          profile: body.profile,
+          airQuality: body.airQuality,
+          previousInteractionId: body.previousInteractionId || null,
+          conversationId: body.conversationId || null,
+          language: body.language || null,
+          enableSearch: body.enableSearch !== false,
+          allowExternalTools: body.allowExternalTools !== false,
+          useLlm: body.useGemini !== false && body.useLlm !== false,
+          onTrace: (step, toolTrace) => writeEvent('trace', { step, toolTrace }),
+          onDelta: (text) => {
+            streamedAnyDelta = true;
+            writeEvent('delta', { text });
+          }
+        });
+
+        writeEvent('done', { ...reply, streamed: streamedAnyDelta });
+      } catch (err) {
+        writeEvent('error', { error: err?.message || 'Streaming error' });
+      }
+      res.end();
+      return;
+    }
+
     if (req.method === 'GET') {
       await serveStatic(res, pathname);
       return;
