@@ -49,6 +49,63 @@
   </header>
 
   <main class="container">
+    <!-- INTERACTIVE 3D EARTH GLOBE HERO -->
+    <section class="globe-hero" aria-label="Interactive Earth Smog Explorer">
+      <div class="globe-stage">
+        <canvas id="earthGlobeCanvas" aria-label="Interactive 3D Earth Globe showing winter smog locations"></canvas>
+
+        <div class="globe-hud-top">
+          <span id="globePhasePill" class="globe-phase-pill">Orbital Earth View · Drag to spin or search a city</span>
+          <div class="globe-controls">
+            <button id="globeZoomInBtn" type="button" class="globe-ctrl-btn" title="Zoom in">+</button>
+            <button id="globeZoomOutBtn" type="button" class="globe-ctrl-btn" title="Zoom out">−</button>
+            <button id="globeResetBtn" type="button" class="globe-ctrl-btn globe-reset-btn">Reset Orbit</button>
+          </div>
+        </div>
+
+        <div class="globe-hud-bottom">
+          <span>Click any glowing pin on Earth or search any city to spin &amp; zoom in</span>
+        </div>
+      </div>
+
+      <div class="globe-sidebar">
+        <span class="globe-eyebrow">Global Winter Smog &amp; Airshed Explorer</span>
+        <h2 class="globe-title">Explore Earth’s Air Quality</h2>
+        <p class="globe-subtitle">
+          Search any city or tap a winter smog hotspot—Earth spins to your location, zooms into the local airshed, and loads tailored routines and impact math.
+        </p>
+
+        <form id="heroSearchForm" class="hero-search-form">
+          <input id="heroSearchInput" type="text" placeholder="Search city (e.g., Lahore, Tokyo, Paris, Denver)..." aria-label="Search any city on Earth" />
+          <button type="submit" class="btn btn-primary">Locate &amp; Zoom</button>
+        </form>
+
+        <div id="heroHotspots" class="hero-hotspots" aria-label="Quick smog hotspots"></div>
+
+        <div id="globeLocationDetail" class="globe-detail-card">
+          <div class="globe-detail-head">
+            <div>
+              <span class="globe-coord" id="globeCoordsLabel">28.61°N, 77.21°E</span>
+              <h3 id="globeDetailTitle">New Delhi (NCR)</h3>
+            </div>
+            <span id="globeDetailAqiBadge" class="globe-aqi-badge">AQI --</span>
+          </div>
+          <p id="globeDetailNote" class="globe-detail-note"></p>
+          <div class="globe-detail-grid">
+            <div><span>PM2.5</span><strong id="globeDetailPm25">-- µg/m³</strong></div>
+            <div><span>NO₂</span><strong id="globeDetailNo2">-- µg/m³</strong></div>
+            <div><span>Inversion</span><strong id="globeDetailInv">--</strong></div>
+            <div><span>Best Window</span><strong id="globeDetailWin">--</strong></div>
+          </div>
+          <p id="globeDetailContext" class="globe-detail-context"></p>
+          <div class="globe-detail-actions">
+            <a href="#workspaceSection" class="btn btn-primary btn-sm">Tailor Home Plan ↓</a>
+            <button id="heroRefocusBtn" type="button" class="btn btn-outline-light btn-sm">Re-center &amp; Zoom</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- TELEMETRY + 24H INVERSION CURVE -->
     <section class="telemetry-grid" aria-label="Local Air Quality and Thermal Inversion">
       <div class="card telemetry-card">
@@ -111,7 +168,7 @@
     </section>
 
     <!-- MAIN 2-COLUMN WORKSPACE -->
-    <section class="workspace">
+    <section id="workspaceSection" class="workspace">
       <!-- LEFT: HOUSEHOLD & LIFESTYLE PROFILE -->
       <aside class="card profile-panel" aria-label="Household and Lifestyle Profile">
         <div class="panel-head">

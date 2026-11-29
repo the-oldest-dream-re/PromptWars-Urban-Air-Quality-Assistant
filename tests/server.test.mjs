@@ -43,10 +43,19 @@ test('HTTP route handler serves UI and API endpoints cleanly', async () => {
   assert.equal(health.ok, true);
   assert.equal(health.model, 'gemini-4-hydrogen');
 
-  // Static HTML
+  // Static HTML and Globe assets
   const indexRes = await invokeRoute('GET', '/');
   assert.equal(indexRes.status, 200);
   assert.match(indexRes.text, /ClearHearth/);
+  assert.match(indexRes.text, /earthGlobeCanvas/);
+
+  const globeRes = await invokeRoute('GET', '/globe.js');
+  assert.equal(globeRes.status, 200);
+  assert.match(globeRes.text, /EarthGlobe/);
+
+  const landRes = await invokeRoute('GET', '/world-land.js');
+  assert.equal(landRes.status, 200);
+  assert.match(landRes.text, /WORLD_LANDMASSES/);
 
   // Path traversal protection
   const travRes = await invokeRoute('GET', '/../package.json');
