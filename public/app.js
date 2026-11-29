@@ -12,7 +12,11 @@ const state = {
   selectedIds: new Set(),
   activeTab: 'routine',
   previousInteractionId: null,
+  conversationId: `conv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
   serverGeminiConfigured: false,
+  agentConfigured: false,
+  agentProviderName: 'ClearHearth Tool Agent',
+  userLlmKey: sessionStorage.getItem('clearhearth_llm_key') || '',
   enableSearch: true,
   languageCode: localStorage.getItem('clearhearth_lang') || 'en',
   theme: localStorage.getItem('clearhearth_theme') || 'dark',
@@ -155,11 +159,20 @@ const els = {
   chatForm: document.getElementById('chatForm'),
   chatInput: document.getElementById('chatInput'),
   chatSubmitBtn: document.getElementById('chatSubmitBtn'),
-  resetChatBtn: document.getElementById('resetChatBtn')
+  resetChatBtn: document.getElementById('resetChatBtn'),
+  toggleAgentKeyBtn: document.getElementById('toggleAgentKeyBtn'),
+  agentKeyBar: document.getElementById('agentKeyBar'),
+  agentKeyInput: document.getElementById('agentKeyInput'),
+  saveAgentKeyBtn: document.getElementById('saveAgentKeyBtn'),
+  clearAgentKeyBtn: document.getElementById('clearAgentKeyBtn')
 };
 
 function apiHeaders() {
-  return { 'Content-Type': 'application/json' };
+  const headers = { 'Content-Type': 'application/json' };
+  if (state.userLlmKey) {
+    headers['x-user-llm-key'] = state.userLlmKey;
+  }
+  return headers;
 }
 
 function readProfile() {
@@ -181,16 +194,21 @@ function readProfile() {
   };
 }
 
-function updateModeBadge(mode) {
-  const isLive = mode === 'gemini_4_hydrogen' || state.serverGeminiConfigured;
+function updateModeBadge(mode, providerName = null) {
+  const isLlm =
+    mode === 'gemini_4_hydrogen' ||
+    mode === 'ai_agent_llm' ||
+    state.serverGeminiConfigured ||
+    state.agentConfigured ||
+    Boolean(state.userLlmKey);
+  const label = providerName || (isLlm ? state.agentProviderName || 'AI Agent (LLM)' : 'Live Tool Agent');
+
   if (els.aiModeBadge) {
-    els.aiModeBadge.className = `mode-dot ${isLive ? 'mode-live' : 'mode-offline'}`;
-    els.aiModeBadge.title = isLive ? 'Gemini 4 Hydrogen (Live)' : 'Local Scientific Engine';
+    els.aiModeBadge.className = `mode-dot ${isLlm ? 'mode-live' : 'mode-offline'}`;
+    els.aiModeBadge.title = `ClearHearth AI Agent · ${label}`;
   }
   if (els.assistantEngineLabel) {
-    els.assistantEngineLabel.textContent = isLive
-      ? 'ClearHearth AI · Gemini 4 Hydrogen'
-      : 'ClearHearth AI · Local Scientific Engine';
+    els.assistantEngineLabel.textContent = `ClearHearth AI Agent · ${label}`;
   }
 }
 
@@ -751,10 +769,106 @@ async function handleGeneratePact() {
   }
 }
 
-function appendChatMessage(role, text, citations = []) {
-  const bubble = document.createElement('div');
-  bubble.className = `chat-msg ${role}`;
-  bubble.textContent = text;
+function appendInlineFormatted(target, line) {
+  const tokenRe = /(\*\*[^*]+\*\*|\*[^*]+\*)/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = tokenRe.exec(line)) !== null) {
+    if (match.index > lastIndex) {
+      target.appendChild(document.createTextNode(line.slice(lastIndex, match.index)));
+    }
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**')) {
+      const strong = document.createElement('strong');
+      strong.textContent = token.slice(2, -2);
+      target.appendChild(strong);
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      const em = document.createElement('em');
+      em.textContent = token.slice(1, -1);
+      target.appendChild(em);
+    }
+    lastIndex = match.index + token.length;
+  }
+  if (lastIndex < line.length) {
+    target.appendChild(document.createTextNode(line.slice(lastIndex)));
+  }
+}
+
+function renderMarkdownInto(container, text) {
+  const lines = String(text || '').split(/\r?\n/);
+  let currentList = null;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      currentList = null;
+      continue;
+    }
+
+    const bulletMatch = trimmed.match(/^(?:[-•*]|\d+\.)\s+(.*)$/);
+    if (bulletMatch) {
+      if (!currentList) {
+        currentList = document.createElement('ul');
+        container.appendChild(currentList);
+      }
+      const li = document.createElement('li');
+      appendInlineFormatted(li, bulletMatch[1]);
+      currentList.appendChild(li);
+      continue;
+    }
+
+    currentList = null;
+    const headingText = trimmed.replace(/^#{1,4}\s+/, '');
+    const p = document.createElement('p');
+    appendInlineFormatted(p, headingText);
+    container.appendChild(p);
+  }
+}
+
+function renderAssistantPayload(bubble, { answer, citations = [], toolTrace = [], focusLocation = null, aiWarning = null }) {
+  bubble.replaceChildren();
+
+  if (Array.isArray(toolTrace) && toolTrace.length > 0) {
+    const traceRow = document.createElement('div');
+    traceRow.className = 'agent-tool-trace';
+    for (const stepText of toolTrace) {
+      const pill = document.createElement('span');
+      pill.className = 'agent-trace-pill';
+      pill.textContent = `✦ ${stepText}`;
+      traceRow.appendChild(pill);
+    }
+    bubble.appendChild(traceRow);
+  }
+
+  if (aiWarning) {
+    const warn = document.createElement('div');
+    warn.className = 'chat-warning-note';
+    warn.textContent = aiWarning;
+    bubble.appendChild(warn);
+  }
+
+  const richBody = document.createElement('div');
+  richBody.className = 'chat-rich-body';
+  renderMarkdownInto(richBody, answer);
+  bubble.appendChild(richBody);
+
+  if (focusLocation && focusLocation.name && Number.isFinite(Number(focusLocation.lat))) {
+    const flyBtn = document.createElement('button');
+    flyBtn.type = 'button';
+    flyBtn.className = 'agent-map-action-btn';
+    flyBtn.textContent = `🌍 Show ${focusLocation.name} on Globe / Map`;
+    flyBtn.addEventListener('click', () => {
+      state.cityId = 'custom';
+      els.heroSearchInput.value = focusLocation.name;
+      loadLocationAndPlan({
+        lat: focusLocation.lat,
+        lon: focusLocation.lon,
+        label: focusLocation.name,
+        animateGlobe: true
+      });
+    });
+    bubble.appendChild(flyBtn);
+  }
 
   if (Array.isArray(citations) && citations.length > 0) {
     const citRow = document.createElement('div');
@@ -769,6 +883,16 @@ function appendChatMessage(role, text, citations = []) {
     }
     bubble.appendChild(citRow);
   }
+}
+
+function appendChatMessage(role, text, citations = []) {
+  const bubble = document.createElement('div');
+  bubble.className = `chat-msg ${role}`;
+  if (role === 'assistant') {
+    renderAssistantPayload(bubble, { answer: text, citations });
+  } else {
+    bubble.textContent = text;
+  }
 
   els.chatLog.appendChild(bubble);
   els.chatLog.scrollTop = els.chatLog.scrollHeight;
@@ -781,7 +905,7 @@ async function sendChatQuestion(question) {
   appendChatMessage('user', trimmed);
   els.chatInput.value = '';
   els.chatSubmitBtn.disabled = true;
-  const thinkingBubble = appendChatMessage('assistant', 'Analyzing air telemetry & household profile...');
+  const thinkingBubble = appendChatMessage('assistant', 'AI Agent thinking & checking live tools...');
 
   try {
     const res = await fetch('/api/chat', {
@@ -791,6 +915,7 @@ async function sendChatQuestion(question) {
         message: trimmed,
         profile: readProfile(),
         airQuality: state.airQuality,
+        conversationId: state.conversationId,
         previousInteractionId: state.previousInteractionId,
         language: getLanguageMeta(state.languageCode),
         enableSearch: state.enableSearch
@@ -802,23 +927,18 @@ async function sendChatQuestion(question) {
     if (data.interactionId) {
       state.previousInteractionId = data.interactionId;
     }
-    updateModeBadge(data.mode);
-
-    const prefix = data.aiWarning ? `[${data.aiWarning}]\n\n` : '';
-    thinkingBubble.textContent = `${prefix}${data.answer}`;
-    if (Array.isArray(data.citations) && data.citations.length > 0) {
-      const citRow = document.createElement('div');
-      citRow.className = 'citations-row';
-      for (const cit of data.citations) {
-        const a = document.createElement('a');
-        a.href = cit.url;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.textContent = cit.title;
-        citRow.appendChild(a);
-      }
-      thinkingBubble.appendChild(citRow);
+    if (data.conversationId) {
+      state.conversationId = data.conversationId;
     }
+    updateModeBadge(data.mode, data.provider);
+
+    renderAssistantPayload(thinkingBubble, {
+      answer: data.answer,
+      citations: data.citations || [],
+      toolTrace: data.toolTrace || [],
+      focusLocation: data.focusLocation || null,
+      aiWarning: data.aiWarning || null
+    });
   } catch (err) {
     thinkingBubble.textContent = `Could not reach advisor: ${err.message}`;
   } finally {
@@ -1081,12 +1201,44 @@ function setupEventListeners() {
 
   els.resetChatBtn.addEventListener('click', () => {
     state.previousInteractionId = null;
+    state.conversationId = `conv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     els.chatLog.replaceChildren();
     appendChatMessage(
       'assistant',
       getUiText(state.languageCode).welcomeChat
     );
   });
+
+  if (els.toggleAgentKeyBtn && els.agentKeyBar) {
+    els.toggleAgentKeyBtn.addEventListener('click', () => {
+      const willOpen = els.agentKeyBar.classList.contains('hidden');
+      els.agentKeyBar.classList.toggle('hidden', !willOpen);
+      els.toggleAgentKeyBtn.setAttribute('aria-expanded', String(willOpen));
+      if (willOpen) {
+        els.agentKeyInput.value = state.userLlmKey ? '••••••••••••' : '';
+        els.agentKeyInput.focus();
+      }
+    });
+
+    els.saveAgentKeyBtn.addEventListener('click', () => {
+      const raw = els.agentKeyInput.value.trim();
+      if (raw && !raw.startsWith('••')) {
+        state.userLlmKey = raw;
+        sessionStorage.setItem('clearhearth_llm_key', raw);
+        updateModeBadge('ai_agent_llm', 'Custom API Key');
+      }
+      els.agentKeyBar.classList.add('hidden');
+      els.toggleAgentKeyBtn.setAttribute('aria-expanded', 'false');
+    });
+
+    els.clearAgentKeyBtn.addEventListener('click', () => {
+      state.userLlmKey = '';
+      sessionStorage.removeItem('clearhearth_llm_key');
+      els.agentKeyInput.value = '';
+      updateModeBadge(state.agentConfigured ? 'ai_agent_llm' : 'ai_agent_tools', state.agentProviderName);
+      els.agentKeyBar.classList.add('hidden');
+    });
+  }
 }
 
 async function init() {
@@ -1136,14 +1288,20 @@ async function init() {
     ]);
     const health = await healthRes.json();
     state.serverGeminiConfigured = Boolean(health.serverGeminiConfigured);
+    state.agentConfigured = Boolean(health.agentConfigured);
+    state.agentProviderName = health.agentProvider || 'ClearHearth Tool Agent';
     const presetsData = await presetsRes.json();
     state.presets = Array.isArray(presetsData.presets) ? presetsData.presets : [];
     state.globe.setMarkers(state.presets);
   } catch {
     state.serverGeminiConfigured = false;
+    state.agentConfigured = false;
   }
 
-  updateModeBadge('local_scientific_engine');
+  updateModeBadge(
+    state.agentConfigured || state.userLlmKey ? 'ai_agent_llm' : 'ai_agent_tools',
+    state.userLlmKey ? 'Custom API Key' : state.agentProviderName
+  );
 
   // Preload baseline air data quietly without revealing details until user searches
   await loadLocationAndPlan({ animateGlobe: false });

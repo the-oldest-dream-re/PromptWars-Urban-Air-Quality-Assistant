@@ -16,19 +16,42 @@ import {
 import { getAirQualityForLocation } from './src/air-quality-service.mjs';
 import {
   generateGeminiTailoredPlan,
-  generateGeminiCommunityPact,
-  chatWithGeminiAdvisor
+  generateGeminiCommunityPact
 } from './src/gemini-client.mjs';
+import {
+  runAirQualityAgent,
+  resolveAgentProvider
+} from './src/ai-agent.mjs';
 import {
   localizePlanResult,
   localizeAirQualityPayload,
-  localizeOfflineChat,
   localizeOfflinePact
 } from './src/offline-localization.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY_BYTES = 256 * 1024;
+
+// Load optional .env file at startup without overwriting shell environment variables
+try {
+  const envRaw = await fs.readFile(path.join(__dirname, '.env'), 'utf8');
+  for (const line of envRaw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    let val = trimmed.slice(eqIdx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (key && process.env[key] === undefined) {
+      process.env[key] = val;
+    }
+  }
+} catch {
+  // No .env file present; rely on process environment variables
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -63,11 +86,17 @@ async function readJsonBody(req) {
   return raw ? JSON.parse(raw) : {};
 }
 
-function resolveApiKey(req) {
-  const headerKey = req.headers['x-user-gemini-key'];
+function resolveUserLlmKey(req) {
+  const headerKey = req.headers['x-user-llm-key'] || req.headers['x-user-gemini-key'];
   if (typeof headerKey === 'string' && headerKey.trim().length > 10) {
     return headerKey.trim();
   }
+  return '';
+}
+
+function resolveApiKey(req) {
+  const userKey = resolveUserLlmKey(req);
+  if (userKey) return userKey;
   return process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
 }
 
@@ -104,11 +133,18 @@ export async function handleRequest(req, res) {
   try {
     if (req.method === 'GET' && pathname === '/api/health') {
       const serverHasKey = Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+      const activeProvider = await resolveAgentProvider({
+        apiKey: resolveUserLlmKey(req),
+        allowLocalProbe: !process.env.NODE_TEST_CONTEXT
+      });
       sendJson(res, 200, {
         ok: true,
         app: 'ClearHearth',
         model: 'gemini-4-hydrogen',
-        serverGeminiConfigured: serverHasKey
+        serverGeminiConfigured: serverHasKey,
+        agentConfigured: Boolean(activeProvider),
+        agentProvider: activeProvider?.providerName || 'ClearHearth Tool Agent',
+        agentModel: activeProvider?.model || 'clearhearth-tool-agent'
       });
       return;
     }
@@ -266,53 +302,27 @@ export async function handleRequest(req, res) {
 
     if (req.method === 'POST' && pathname === '/api/chat') {
       const body = await readJsonBody(req);
-      const langCode = body.language?.code || 'en';
       const message = typeof body.message === 'string' ? body.message.trim() : '';
       if (!message) {
         sendJson(res, 400, { error: 'Message is required' });
         return;
       }
 
-      const profile = normalizeProfile(body.profile);
-      const airQuality = body.airQuality || (await getAirQualityForLocation({ cityId: profile.cityId, query: profile.cityName }));
-      const diurnal = buildDiurnalSchedule(airQuality);
-      const baseline = computeBaselineMetrics(profile, airQuality);
+      const reply = await runAirQualityAgent({
+        apiKey: resolveUserLlmKey(req),
+        userProvider: req.headers['x-user-llm-provider'] || body.provider || 'auto',
+        message,
+        profile: body.profile,
+        airQuality: body.airQuality,
+        previousInteractionId: body.previousInteractionId || null,
+        conversationId: body.conversationId || null,
+        language: body.language || null,
+        enableSearch: body.enableSearch !== false,
+        allowExternalTools: body.allowExternalTools !== false,
+        useLlm: body.useGemini !== false && body.useLlm !== false
+      });
 
-      const apiKey = resolveApiKey(req);
-      if (apiKey && body.useGemini !== false) {
-        try {
-          const reply = await chatWithGeminiAdvisor({
-            apiKey,
-            message,
-            profile,
-            airQuality,
-            baseline,
-            diurnal,
-            previousInteractionId: body.previousInteractionId || null,
-            language: body.language || null,
-            enableSearch: body.enableSearch !== false
-          });
-          sendJson(res, 200, { mode: 'gemini_4_hydrogen', ...reply });
-          return;
-        } catch (err) {
-          const fallback =
-            langCode !== 'en'
-              ? localizeOfflineChat(message, profile, airQuality, diurnal, baseline, langCode)
-              : generateOfflineChatReply(message, profile, airQuality);
-          sendJson(res, 200, {
-            mode: 'local_scientific_engine',
-            aiWarning: `Gemini API error (${err.message}); answered using Local Scientific Engine.`,
-            ...fallback
-          });
-          return;
-        }
-      }
-
-      const reply =
-        langCode !== 'en'
-          ? localizeOfflineChat(message, profile, airQuality, diurnal, baseline, langCode)
-          : generateOfflineChatReply(message, profile, airQuality);
-      sendJson(res, 200, { mode: 'local_scientific_engine', ...reply });
+      sendJson(res, 200, reply);
       return;
     }
 

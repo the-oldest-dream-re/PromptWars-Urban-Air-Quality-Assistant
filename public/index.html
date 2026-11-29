@@ -50,13 +50,20 @@
     <aside id="floatingAssistantPanel" class="floating-assistant hidden" aria-label="ClearHearth AI Assistant">
       <div class="floating-assistant-head">
         <div>
-          <span class="globe-eyebrow" id="assistantEngineLabel">ClearHearth AI Assistant</span>
+          <span class="globe-eyebrow" id="assistantEngineLabel">ClearHearth AI Agent</span>
           <h3 id="assistantTitleHeading">Smog &amp; Clean-Air Advisor</h3>
         </div>
         <div class="assistant-head-actions">
+          <button id="toggleAgentKeyBtn" type="button" class="icon-btn-light btn-key-toggle" title="Optional: Connect Gemini / Groq / OpenRouter / OpenAI API Key" aria-expanded="false">🔑</button>
           <button id="resetChatBtn" type="button" class="btn btn-outline-light btn-xs">New Thread</button>
           <button id="closeAssistantBtn" type="button" class="icon-btn-light" aria-label="Close AI Assistant">&times;</button>
         </div>
+      </div>
+
+      <div id="agentKeyBar" class="agent-key-bar hidden">
+        <input id="agentKeyInput" type="password" autocomplete="off" placeholder="Optional AIza / gsk_ / sk-or- / sk- key (session only)" aria-label="Optional LLM API Key" />
+        <button id="saveAgentKeyBtn" type="button" class="btn btn-primary btn-xs">Use</button>
+        <button id="clearAgentKeyBtn" type="button" class="btn btn-outline-light btn-xs">Clear</button>
       </div>
 
       <div class="quick-prompts dark-prompts">

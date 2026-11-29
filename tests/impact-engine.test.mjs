@@ -14,6 +14,7 @@ import {
 } from '../src/impact-engine.mjs';
 import { CITY_PRESETS } from '../src/presets.mjs';
 import { extractInteractionOutput } from '../src/gemini-client.mjs';
+import { resolveAgentProvider, runAirQualityAgent } from '../src/ai-agent.mjs';
 import { INDIAN_LANGUAGES, UI_TRANSLATIONS } from '../public/i18n.js';
 
 test('pm25ToAqi maps standard EPA breakpoints accurately', () => {
@@ -144,4 +145,45 @@ test('i18n supports English plus all 22 regional Indian languages with complete 
     assert.ok(dict.ruralTipBody && dict.ruralTipBody.length > 10);
     assert.ok(dict.welcomeChat && dict.welcomeChat.length > 10);
   }
+});
+
+test('AI agent provider resolver detects key types and tool-calling agent handles real queries', async () => {
+  const geminiCfg = await resolveAgentProvider({ apiKey: 'AIzaTestKey1234567890', allowLocalProbe: false });
+  assert.equal(geminiCfg.kind, 'gemini');
+  const groqCfg = await resolveAgentProvider({ apiKey: 'gsk_TestKey1234567890', allowLocalProbe: false });
+  assert.equal(groqCfg.providerName, 'Groq (Llama 3.3)');
+  const orCfg = await resolveAgentProvider({ apiKey: 'sk-or-v1-TestKey123456', allowLocalProbe: false });
+  assert.equal(orCfg.providerName, 'OpenRouter');
+
+  const cmpReply = await runAirQualityAgent({
+    message: 'Compare Milan and Delhi air quality',
+    profile: { cityId: 'delhi', cityName: 'New Delhi (NCR)' },
+    airQuality: CITY_PRESETS.delhi,
+    allowExternalTools: false,
+    useLlm: false
+  });
+  assert.equal(cmpReply.mode, 'ai_agent_tools');
+  assert.ok(cmpReply.toolTrace.some((t) => /Compared AQI/i.test(t)));
+  assert.match(cmpReply.answer, /Milan/i);
+  assert.match(cmpReply.answer, /Delhi/i);
+
+  const simReply = await runAirQualityAgent({
+    message: 'What if I add a HEPA purifier at home?',
+    profile: { cityId: 'delhi', cityName: 'New Delhi (NCR)', filtration: 'none' },
+    airQuality: CITY_PRESETS.delhi,
+    allowExternalTools: false,
+    useLlm: false
+  });
+  assert.ok(simReply.toolTrace.some((t) => /Simulated household impact/i.test(t)));
+  assert.match(simReply.answer, /Indoor PM2\.5/i);
+
+  const maskReply = await runAirQualityAgent({
+    message: 'Do cloth masks work or do I need an N95 mask?',
+    profile: { cityId: 'delhi', cityName: 'New Delhi (NCR)' },
+    airQuality: CITY_PRESETS.delhi,
+    allowExternalTools: false,
+    useLlm: false
+  });
+  assert.match(maskReply.answer, /N95|electrostatic/i);
+  assert.ok(maskReply.citations.length >= 1);
 });

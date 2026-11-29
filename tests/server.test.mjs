@@ -42,6 +42,7 @@ test('HTTP route handler serves UI and API endpoints cleanly', async () => {
   const health = healthRes.json();
   assert.equal(health.ok, true);
   assert.equal(health.model, 'gemini-4-hydrogen');
+  assert.ok(typeof health.agentProvider === 'string' && health.agentProvider.length > 0);
 
   // Static HTML and Globe assets
   const indexRes = await invokeRoute('GET', '/');
@@ -119,11 +120,25 @@ test('HTTP route handler serves UI and API endpoints cleanly', async () => {
   const chatRes = await invokeRoute('POST', '/api/chat', {
     message: 'Should my kids walk to school today?',
     profile: { cityId: 'salt_lake', cityName: 'Salt Lake City' },
-    airQuality: aqData.airQuality
+    airQuality: aqData.airQuality,
+    allowExternalTools: false
   });
   assert.equal(chatRes.status, 200);
   const chatData = chatRes.json();
   assert.ok(chatData.answer.length > 30);
+  assert.ok(Array.isArray(chatData.toolTrace));
+  assert.ok(typeof chatData.conversationId === 'string' && chatData.conversationId.length > 0);
+
+  const cityLookupChat = await invokeRoute('POST', '/api/chat', {
+    message: 'What is the AQI in Salt Lake City?',
+    profile: { cityId: 'delhi', cityName: 'New Delhi (NCR)' },
+    airQuality: aqData.airQuality,
+    allowExternalTools: false
+  });
+  assert.equal(cityLookupChat.status, 200);
+  const cityLookupData = cityLookupChat.json();
+  assert.ok(cityLookupData.focusLocation && /Salt Lake/i.test(cityLookupData.focusLocation.name));
+  assert.ok(cityLookupData.toolTrace.some((t) => /Salt Lake/i.test(t)));
 
   // Full localization check across /api/air-quality, /api/plan, /api/community-pact, and /api/chat
   const hiAq = (await invokeRoute('GET', '/api/air-quality?cityId=delhi&live=false&lang=hi')).json();
