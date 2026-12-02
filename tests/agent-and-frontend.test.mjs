@@ -150,6 +150,7 @@ test('Server enforces security headers, 400/413/429 status codes, ARIA attribute
   assert.equal(root.status, 200);
   assert.equal(root.headers['X-Content-Type-Options'], 'nosniff');
   assert.equal(root.headers['X-Frame-Options'], 'DENY');
+  assert.equal(root.headers['Referrer-Policy'], 'strict-origin-when-cross-origin');
   assert.match(root.headers['Content-Security-Policy'], /tile\.openstreetmap\.org/);
   assert.match(root.text, /skip-link/);
   assert.match(root.text, /tabindex="0"/);
@@ -176,6 +177,25 @@ test('Server enforces security headers, 400/413/429 status codes, ARIA attribute
   const keepAlive = startRenderKeepAlive({ targetUrl: 'https://clearhearth.example.com', intervalMs: KEEP_ALIVE_INTERVAL_MS });
   assert.equal(keepAlive.pingUrl, 'https://clearhearth.example.com/api/ping');
   keepAlive.stop();
+
+  const invalidTile = await invokeRoute('GET', '/api/tiles/99/0/0.png');
+  assert.equal(invalidTile.status, 400);
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    assert.match(String(url), /tile\.openstreetmap\.org\/12\/2878\/1828\.png/);
+    return new Response(Buffer.from([137, 80, 78, 71]), {
+      status: 200,
+      headers: { 'Content-Type': 'image/png' }
+    });
+  };
+  try {
+    const proxiedTile = await invokeRoute('GET', '/api/tiles/12/2878/1828.png');
+    assert.equal(proxiedTile.status, 200);
+    assert.equal(proxiedTile.headers['Content-Type'], 'image/png');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
 
 test('Frontend utilities enforce safe URLs, Mercator roundtrip, wrapLon, and world geometry', async () => {

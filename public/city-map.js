@@ -255,8 +255,10 @@ export class CityMap {
       return this.tileCache.get(key);
     }
 
-    const url = `https://tile.openstreetmap.org/${z}/${wrappedX}/${y}.png`;
-    const entry = { status: 'loading', img: new Image(), darkCanvas: null };
+    const directUrl = `https://tile.openstreetmap.org/${z}/${wrappedX}/${y}.png`;
+    const proxyUrl = `/api/tiles/${z}/${wrappedX}/${y}.png`;
+    const entry = { status: 'loading', img: new Image(), darkCanvas: null, retriedProxy: false };
+    entry.img.referrerPolicy = 'strict-origin-when-cross-origin';
     entry.img.onload = () => {
       entry.status = 'loaded';
       this.dirty = true;
@@ -265,9 +267,14 @@ export class CityMap {
       }
     };
     entry.img.onerror = () => {
+      if (!entry.retriedProxy) {
+        entry.retriedProxy = true;
+        entry.img.src = proxyUrl;
+        return;
+      }
       entry.status = 'error';
     };
-    entry.img.src = url;
+    entry.img.src = directUrl;
 
     if (this.tileCache.size > 220) {
       const oldestKey = this.tileCache.keys().next().value;

@@ -35,17 +35,21 @@ export const KEEP_ALIVE_INTERVAL_MS = Number(process.env.KEEP_ALIVE_INTERVAL_MS 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'no-referrer',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Content-Security-Policy':
     "default-src 'self'; " +
     "script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; " +
     "worker-src 'self' 'wasm-unsafe-eval' blob:; " +
     "style-src 'self' 'unsafe-inline'; " +
-    "img-src 'self' https://tile.openstreetmap.org data:; " +
+    "img-src 'self' https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.tile.openstreetmap.fr data:; " +
     "connect-src 'self' https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co; " +
     "frame-ancestors 'none'; base-uri 'self'"
 };
+
+const TILE_CACHE = new Map();
+const MAX_TILE_CACHE = 300;
+const TILE_TTL_MS = 60 * 60 * 1000;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -385,12 +389,80 @@ async function handleChatStream(req, res) {
   res.end();
 }
 
+async function handleTileProxy(pathname, res) {
+  const m = pathname.match(/^\/api\/tiles\/(\d{1,2})\/(\d+)\/(\d+)\.png$/);
+  if (!m) {
+    sendJson(res, 404, { error: 'Not found' });
+    return;
+  }
+
+  const z = Number(m[1]);
+  const x = Number(m[2]);
+  const y = Number(m[3]);
+  const maxCoord = Math.pow(2, z);
+  if (z < 0 || z > 18 || x < 0 || x >= maxCoord || y < 0 || y >= maxCoord) {
+    sendJson(res, 400, { error: 'Invalid tile coordinates' });
+    return;
+  }
+
+  const key = `${z}/${x}/${y}`;
+  const cached = TILE_CACHE.get(key);
+  if (cached && Date.now() - cached.ts < TILE_TTL_MS) {
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': 'image/png',
+      'Cache-Control': 'public, max-age=3600'
+    });
+    res.end(cached.buf);
+    return;
+  }
+
+  const upstreams = [
+    `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+    `https://a.tile.openstreetmap.fr/hot/${z}/${x}/${y}.png`
+  ];
+
+  for (const upstreamUrl of upstreams) {
+    try {
+      const upstreamRes = await fetch(upstreamUrl, {
+        headers: { 'User-Agent': 'ClearHearth-AirQuality-Explorer/1.0' },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (!upstreamRes.ok) continue;
+      const buf = Buffer.from(await upstreamRes.arrayBuffer());
+      if (buf.length === 0) continue;
+
+      if (TILE_CACHE.size >= MAX_TILE_CACHE) {
+        TILE_CACHE.delete(TILE_CACHE.keys().next().value);
+      }
+      TILE_CACHE.set(key, { buf, ts: Date.now() });
+
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'Content-Type': upstreamRes.headers.get('content-type') || 'image/png',
+        'Cache-Control': 'public, max-age=3600'
+      });
+      res.end(buf);
+      return;
+    } catch {
+      // Try next open-source tile mirror
+    }
+  }
+
+  sendJson(res, 502, { error: 'OpenStreetMap tile upstream unavailable' });
+}
+
 export async function handleRequest(req, res) {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const { pathname } = url;
 
   try {
     enforceRateLimit(req, pathname);
+
+    if (req.method === 'GET' && pathname.startsWith('/api/tiles/')) {
+      await handleTileProxy(pathname, res);
+      return;
+    }
 
     if (req.method === 'GET' && pathname === '/api/ping') {
       sendJson(res, 200, { ok: true, service: 'ClearHearth', ts: Date.now() });
